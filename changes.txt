@@ -1,5 +1,9 @@
 TERRA FRONT - CHANGES
 
+Version 1.0.0
+
+- Version number bump.
+
 Version 0.10.2
 
 - The boss that fires aimed bursts waits 0.8 seconds between them
