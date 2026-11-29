@@ -1,4 +1,4 @@
-TERRA FRONT v. 0.10.1
+TERRA FRONT v. 0.10.2
 Hold the Front!
 
 (C) JCCyC 2026
@@ -101,7 +101,7 @@ dodge them. They shoot back, more and faster as the waves go by.
 Levels: a level is 10 waves. After wave 5 of each level comes a boss
 that cruises along the top of the screen, takes many hits and rains
 bullets on the front; or its twin, which looks and moves the same but
-waits a second, then fires a burst of five bullets aimed at where the
+waits under a second, then fires a burst of five bullets aimed at where the
 front is, and again. The two take turns, level by level. After wave 10
 comes another: it stays put at the
 top, behind a line of enemy pairs that swerves left and right, and

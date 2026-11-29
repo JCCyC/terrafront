@@ -2493,8 +2493,8 @@ proc boss_frame {} {
 		lappend ::b3_seq $::bk3
 		if {[llength $::b3_seq] > 1 && [lindex $::b3_seq end] == [lindex $::b3_seq end-1]} { bbad "bosses after wave 5: [lmap k $::b3_seq {expr {$k ? 3 : 1}}], not in turn" }
 		if {[m b3_next] == $::bk3} { bbad "b3_next [m b3_next] after Boss[expr {$::bk3 ? 3 : 1}]" }
-		if {$::bk3 && ([w16 b3_clock] != 300 || [m b3_left])} { bbad "Boss3 began with its clock [w16 b3_clock], [m b3_left] left (want 300, 0)" }
-		set ::b3t 0 ; set ::b3ev 300 ; set ::b3i 0
+		if {$::bk3 && ([w16 b3_clock] != $::sym(B3_WAIT_TICKS) || [m b3_left])} { bbad "Boss3 began with its clock [w16 b3_clock], [m b3_left] left (want $::sym(B3_WAIT_TICKS), 0)" }
+		set ::b3t 0 ; set ::b3ev $::sym(B3_WAIT_TICKS) ; set ::b3i 0
 		set bad {}
 		for {set i 0} {$i < 16*32} {incr i} {
 			if {[debug read VRAM [expr {0x3800 + 32*8 + $i}]] != [m BOSS_PATTERN $i]} { lappend bad $i ; break }
@@ -2564,12 +2564,12 @@ proc boss_frame {} {
 		}
 		if {$mst == 2 && $::bdead_alive != [m boss_alive]} { bbad "the boss died with the front's living ships $::bdead_alive, boss_alive [m boss_alive]" }
 		# its rain: one every gap px the bullets moved, while it fights;
-		# Boss3's: 1 s with none, 5 bullets 1/6 s apart, again (its clock
+		# Boss3's: B3_WAIT_MS (0.8 s) with none, 5 bullets 1/6 s apart, again (its clock
 		# in 1/300 s; none with no free slot)
 		set want 0
 		if {$mst == 1 && $::bk3} {
 			incr ::b3t [m eb_tick]
-			if {$::b3t >= $::b3ev} { set want 1 ; incr ::b3ev [expr {$::b3i < 4 ? 50 : 300}] ; set ::b3i [expr {($::b3i + 1) % 5}] }
+			if {$::b3t >= $::b3ev} { set want 1 ; incr ::b3ev [expr {$::b3i < 4 ? $::sym(B3_GAP_TICKS) : $::sym(B3_WAIT_TICKS)}] ; set ::b3i [expr {($::b3i + 1) % 5}] }
 			if {$want && !$::bshots_now && [eb_live] == 5} { set want 0 ; incr ::b3_full }
 		} elseif {$mst == 1} {
 			incr ::bacc [m eb_step]
@@ -2659,7 +2659,7 @@ proc boss_end {} {
 	lassign $::b1 runs want hits shots mn mx txt drop sc
 	set nb [llength $::boffs]
 	check {$hits == 90 && $sc == 250 && [llength $offs] >= ($nb/2 < 32 ? $nb/2 : 32) && [lindex $offs 0] >= 0 && [lindex $offs end] <= 63} "boss 1, fought through by a 4-ship front: 90 hits ([expr {$hits}]), states $runs (want $want), $shots bullets ($mn..$mx in flight); the Boss1 and Boss3 bullets from [llength $offs] of its 64 columns ($nb fired), the bonus text $txt frames, the score 0 + 250 = $sc, $drop frames dropped"
-	check {[lsort $::b3_seq] eq {0 1} && $::b3_vols >= 3 && $::b3_shots >= 5*$::b3_vols - 5 && $::b3_dxmax >= 100 && $::eb_aimed_n > 0} "Boss3 (bosses after waves 5 and 15: Boss[join [lmap k $::b3_seq {expr {$k ? 3 : 1}}] ", Boss"], in turn): Boss1's art and cruise; 1 s with no bullet, then 5 bullets 1/6 s apart from its columns, all aimed at the front's middle as the first one fired, at 70% of 230 px/s, by their own velocities every frame (the enemy bullet model): $::b3_vols volleys, $::b3_shots bullets ($::b3_full not fired with no free slot), |dx| up to $::b3_dxmax px, each passing the target within [format %.2f $::b3_errmax] px; $::eb_side gone off the screen's side"
+	check {[lsort $::b3_seq] eq {0 1} && $::b3_vols >= 3 && $::b3_shots >= 5*$::b3_vols - 5 && $::b3_dxmax >= 100 && $::eb_aimed_n > 0} "Boss3 (bosses after waves 5 and 15: Boss[join [lmap k $::b3_seq {expr {$k ? 3 : 1}}] ", Boss"], in turn): Boss1's art and cruise; [expr {$::sym(B3_WAIT_TICKS)/300.0}] s with no bullet, then 5 bullets 1/6 s apart from its columns, all aimed at the front's middle as the first one fired, at 70% of 230 px/s, by their own velocities every frame (the enemy bullet model): $::b3_vols volleys, $::b3_shots bullets ($::b3_full not fired with no free slot), |dx| up to $::b3_dxmax px, each passing the target within [format %.2f $::b3_errmax] px; $::eb_side gone off the screen's side"
 	b2_end
 }
 

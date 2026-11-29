@@ -1,5 +1,10 @@
 TERRA FRONT - CHANGES
 
+Version 0.10.2
+
+- The boss that fires aimed bursts waits 0.8 seconds between them
+  instead of a second.
+
 Version 0.10.1
 
 - A new boss after wave 5: it looks and moves like the old one, but
