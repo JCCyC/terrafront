@@ -2891,15 +2891,15 @@ proc b2_end {} {
 
 # ---- The enemies' bullets ---------------------------------------------------
 # From the spec: wave w (0 the first): speed 70% of the player's bullet's
-# (230 px/s) in the first wave, +7% a wave, from the 8th on 119%; at most
-# 3 in flight in waves 1..3, 4 in 4..6, 5 from the 7th on. A roll every
+# (230 px/s) in the first wave, 72%, +4% a wave, from the 8th on 100%; at
+# most 3 in flight in waves 1..4, 4 in 5..8, 5 from the 9th on. A roll every
 # 0.25 s; one in 4 fires, from a random enemy (in a pair or free) whose
 # art's last row is at least 8 lines above the front's art's first, if
 # fewer than the most are in flight.
 proc eb_spec {w} {
 	if {$w eq "boss"} { return [list $::sym(BOSS_EB_PCT) $::sym(EB_N)] }
-	set pct [expr {70 + 7*($w < 7 ? $w : 7)}]
-	set mx [expr {$w < 3 ? 3 : ($w < 6 ? 4 : 5)}]
+	set pct [expr {72 + 4*($w < 7 ? $w : 7)}]
+	set mx [expr {$w < 4 ? 3 : ($w < 8 ? 4 : 5)}]
 	list $pct $mx
 }
 # The slots: {Y X} each (Y 0: none)
@@ -3161,14 +3161,14 @@ proc eb_some {k} {
 
 # The levels (after the waves; of the per-frame models only the enemy
 # bullets' and the bitmap's on): the wave now (21: the speed and most as
-# the 8th's / 7th's), then waves 1..8 (wave_n written); rolls forced to
+# the 8th's / 9th's), then waves 1..9 (wave_n written); rolls forced to
 # hit. At each: the bullets in flight set to one fewer than the most (two
 # sharing bytes): the next roll fires; then set to the most: the next
 # roll doesn't.
 proc plan_eb_levels {} {
 	check {[m wave_n] == 20} "after 21 waves, the wave counter at 20 (wave_n [m wave_n])"
 	set ::eb_force 1
-	set ::lv_list {20 0 1 2 3 4 5 6 7}
+	set ::lv_list {20 0 1 2 3 4 5 6 7 8}
 	lv_next
 }
 proc lv_next {} {

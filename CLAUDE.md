@@ -471,14 +471,14 @@ ship don't collide.
 Enemy bullets (`enemy_fire`, after `fire`): every 0.25 s (`EB_ROLL_MS`;
 a clock in 1/300 s: 15 frames at 60 Hz, 13/12 at 50 Hz) a roll; one in 4
 (`EB_CHANCE`) hits; then, with fewer in flight than the wave's most
-(`EB_MAX_LIST`: 3 in waves 1..3, 4 in 4..6, 5 from 7 on), a random one of
+(`EB_MAX_LIST`: 3 in waves 1..4, 4 in 5..8, 5 from 9 on), a random one of
 the enemies that can shoot fires: in a pair or free, its art's last row
 at least 8 lines over the front's art's first (`EB_CLEAR`: line 160 or
 above), its column 3 (`EB_DX`, the art's middle) on screen; none, no
 bullet. The bullet: the player's shape and colour (1×3, white, in the
 bitmap), its top right under the art's last row, going down at
-`EB_SPEED_LIST`% of the player's 230 px/s (70% in wave 1, +7% a wave,
-119% from wave 8 on; `wave_n` counts the waves, stopping at 255),
+`EB_SPEED_LIST`% of the player's 230 px/s (72% in wave 1, +4% a wave,
+100% from wave 8 on; `wave_n` counts the waves, stopping at 255),
 Bresenham in 1/100 px (one table for both rates); gone once its bottom
 would pass line 183. It hits a ship of the front (`eb_hit`, from `eb_move`)
 when its column has a pixel of the ship's art (`SHIP_ROWS`) on a line the
@@ -692,7 +692,7 @@ the staged test below. Then the enemies' part, hits on,
   (`b3_on` as `eb_move` ran; their fractions too; `eb_set` writes zero
   velocities).
   Then the enemy bullets' levels (rolls forced to hit): the
-  wave then (21) and waves 1..8 (`wave_n` written): the speed, and with
+  wave then (21) and waves 1..9 (`wave_n` written): the speed, and with
   one fewer than the most in flight (the test's own bullets, two sharing
   bytes) a roll fires, with the most it doesn't; then the 8-line rule at
   its edge (free enemies flying level, art's last row on 161, one on 160:

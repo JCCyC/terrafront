@@ -171,7 +171,7 @@ RAM_BASE        equ 0E000h
 ; minor (bytes), patch (word, little-endian)
 VERSION_MAJOR   equ 1
 VERSION_MINOR   equ 0
-VERSION_PATCH   equ 0
+VERSION_PATCH   equ 1
 
 ; ---- Tunables --------------------------------------------------------------
 
@@ -330,9 +330,9 @@ EB_CHANCE       equ 4           ; (a power of 2)
 EB_CLEAR        equ 8           ; a shooter's art's last line at least this many lines above the front's art's first
 EB_DX           equ 3           ; a bullet's column in its enemy's 8 (3 and 4: the art's middle)
 ; their speed in % of BULLET_SPEED, in waves 1, 2, ...; the last from then on
-        define EB_SPEED_LIST 70, 77, 84, 91, 98, 105, 112, 119
+        define EB_SPEED_LIST 72, 76, 80, 84, 88, 92, 96, 100
 ; at most this many in flight, in waves 1, 2, ...; the last from then on
-        define EB_MAX_LIST 3, 3, 3, 4, 4, 4, 5
+        define EB_MAX_LIST 3, 3, 3, 3, 4, 4, 4, 4, 5
 EB_N            equ 5           ; slots: EB_MAX_LIST's largest
 ;
 ; the waves' colours in turn (their enemies: images/enemy-0..9.png in turn)

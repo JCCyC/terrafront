@@ -1,5 +1,11 @@
 TERRA FRONT - CHANGES
 
+Version 1.0.1
+
+- The enemies' bullets are slower (from 72% of your bullets' speed in
+  the first wave to 100% from the 8th on), and more of them come later:
+  at most 3 at once in waves 1 to 4, 4 in waves 5 to 8, 5 from wave 9 on.
+
 Version 1.0.0
 
 - Version number bump.
