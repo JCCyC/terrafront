@@ -2397,6 +2397,41 @@ cart_bp $sym(boss_fire.shoot) {} {
 	lappend ::eb_spawned $b
 	incr ::bshots_now
 }
+# Boss3's bullet fired (HL = its slot, its aim set): under its art, from
+# one of its columns, its fractions a half; its target the front's middle
+# (ship_x + front_w / 2) at its volley's first bullet, kept for the other
+# four; its velocity (1/256 px a frame) towards the target's point (its
+# middle line on the front's art's middle, line 175) at 70% of 230 px/s
+cart_bp $sym(boss3_fire.shoot) {} { try b3_shoot }
+set b3_shots 0 ; set b3_dxmax 0 ; set b3_errmax 0 ; set b3_tx -1 ; set b3_vols 0
+proc b3_shoot {} {
+	if {!$::started} return
+	set hl [reg HL]
+	set y [debug read memory $hl] ; set x [debug read memory [expr {$hl+1}]]
+	lassign [lindex [eb_aims] [expr {($hl - $::sym(ebullets))/2}]] fy fx vy vx
+	set o [expr {$x - [m boss_x]}]
+	if {$y != 24 || $o < 0 || $o > 63 || $fy != 128 || $fx != 128} { bbad "a Boss3 bullet at $y $x, fractions $fy $fx (boss at [m boss_x])" }
+	set tx [m b3_tx]
+	if {[m b3_left] == 4} {
+		incr ::b3_vols
+		set want [expr {[m ship_x] + [m front_w]/2}]
+		if {$tx != $want} { bbad "a Boss3 volley aimed at column $tx, the front's middle $want (ship_x [m ship_x], front_w [m front_w])" }
+	} elseif {$tx != $::b3_tx} { bbad "a Boss3 volley's target moved: $::b3_tx -> $tx" }
+	set ::b3_tx $tx
+	set F $::F ; set D [expr {$::sym(B3_AIM_Y) - 25}]
+	set dx [expr {$tx - $x}] ; set L [expr {hypot($dx, $D)}] ; set V [expr {230.0*70/100*256/$F}]
+	set wy [expr {$V*$D/$L}] ; set wx [expr {$V*$dx/$L}]
+	# where its middle line reaches the target's: there within 1.5 px
+	set t [expr {256.0*$D/$vy}] ; set land [expr {$x + $vx*$t/256}]
+	set err [expr {abs($land - $tx)}]
+	if {abs($vy - $wy) > 3 || abs($vx - $wx) > 3 || $err > 1.5} { bbad "a Boss3 bullet from $x at $tx: velocity $vy $vx, want [format "%.1f %.1f" $wy $wx], lands [format %.2f $land]" }
+	if {abs($dx) > $::b3_dxmax} { set ::b3_dxmax [expr {abs($dx)}] }
+	if {$err > $::b3_errmax} { set ::b3_errmax $err }
+	incr ::b3_shots
+	lappend ::boffs $o
+	lappend ::eb_spawned [list $y $x]
+	incr ::bshots_now
+}
 cart_bp $sym(boss_dies) {} {
 	if {$::started} {
 		set ::bdead_alive [living [front_now]]
@@ -2451,7 +2486,15 @@ proc boss_frame {} {
 		set ::b0 $::n ; set ::bacc 0 ; set ::bgap [bgap] ; set ::bdrop0 $::dropped
 		set ::bhits 0 ; set ::bcidx 0 ; set ::bshots 0 ; set ::bmin 9 ; set ::bmax 0 ; set ::bhist {} ; set ::btext 0 ; set ::bdead_alive -1
 		set ::bwave [list [m form_enemy] [m wave_n] [m level]]
+		set ::bk3 0
 		if {[m boss_kind]} { b2_begin $st ; return }
+		# Boss1 or Boss3: in turn after wave 5 (the first by a coin)
+		set ::bk3 [m b3_on]
+		lappend ::b3_seq $::bk3
+		if {[llength $::b3_seq] > 1 && [lindex $::b3_seq end] == [lindex $::b3_seq end-1]} { bbad "bosses after wave 5: [lmap k $::b3_seq {expr {$k ? 3 : 1}}], not in turn" }
+		if {[m b3_next] == $::bk3} { bbad "b3_next [m b3_next] after Boss[expr {$::bk3 ? 3 : 1}]" }
+		if {$::bk3 && ([w16 b3_clock] != 300 || [m b3_left])} { bbad "Boss3 began with its clock [w16 b3_clock], [m b3_left] left (want 300, 0)" }
+		set ::b3t 0 ; set ::b3ev 300 ; set ::b3i 0
 		set bad {}
 		for {set i 0} {$i < 16*32} {incr i} {
 			if {[debug read VRAM [expr {0x3800 + 32*8 + $i}]] != [m BOSS_PATTERN $i]} { lappend bad $i ; break }
@@ -2520,20 +2563,26 @@ proc boss_frame {} {
 			bbad "the boss after its hits: st $st hits [m boss_hits]/[m boss_cidx] colour [m boss_color], want $mst $::bhits/$::bcidx $wc"
 		}
 		if {$mst == 2 && $::bdead_alive != [m boss_alive]} { bbad "the boss died with the front's living ships $::bdead_alive, boss_alive [m boss_alive]" }
-		# its rain: one every gap px the bullets moved, while it fights
+		# its rain: one every gap px the bullets moved, while it fights;
+		# Boss3's: 1 s with none, 5 bullets 1/6 s apart, again (its clock
+		# in 1/300 s; none with no free slot)
 		set want 0
-		if {$mst == 1} {
+		if {$mst == 1 && $::bk3} {
+			incr ::b3t [m eb_tick]
+			if {$::b3t >= $::b3ev} { set want 1 ; incr ::b3ev [expr {$::b3i < 4 ? 50 : 300}] ; set ::b3i [expr {($::b3i + 1) % 5}] }
+			if {$want && !$::bshots_now && [eb_live] == 5} { set want 0 ; incr ::b3_full }
+		} elseif {$mst == 1} {
 			incr ::bacc [m eb_step]
 			if {$::bacc >= $::bgap} { incr ::bacc -$::bgap ; set want 1 }
 		}
-		if {$::bshots_now != $want} { bbad "$::bshots_now boss bullets fired, want $want (acc $::bacc, gap $::bgap)" }
+		if {$::bshots_now != $want} { bbad "$::bshots_now boss bullets fired, want $want ([expr {$::bk3 ? "Boss3: [format %.3f [expr {$::b3t/300.0}]] s in, next at [format %.3f [expr {$::b3ev/300.0}]] s" : "acc $::bacc, gap $::bgap"}])" }
 		# each hit (re)starts the break sound
 		if {$::brk_all - $::brk_seen != [llength $gone]} { bbad "[expr {$::brk_all - $::brk_seen}] break sound starts, want [llength $gone] (one a hit)" }
 		incr ::bbrk [llength $gone]
 		incr ::bshots $::bshots_now
 		set live [eb_live]
 		if {$live > 5} { bbad "$live boss bullets in flight" }
-		if {$::bshots > 5 && $mst == 1} {
+		if {$::bshots > 5 && $mst == 1 && !$::bk3} {
 			if {$live < $::bmin} { set ::bmin $live }
 			if {$live > $::bmax} { set ::bmax $live }
 		}
@@ -2571,8 +2620,9 @@ proc boss_frame {} {
 		set runs [st_runs $::bhist]
 		set want [list 2 [expr {$F == 60 ? 6 : 5}] 3 [expr {$F == 60 ? 4 : 3}] 4 [expr {$F == 60 ? 5 : 4}] $::sym(BS_GAP) 1 $::sym(BS_BONUS) [expr {2*$F}] $::sym(BS_NEXT) 1]
 		lassign $::bwave we wn wl
-		set ok [expr {$runs eq $want && $::btext == 2*$F && ($::bshots <= 5 || $::bmin >= 4 && $::bmax == 5) && $::dropped == $::bdrop0}]
-		lappend ::bres [list $::bosses [ships_in [m boss_alive]] $pts $k $ok]
+		set ok [expr {$runs eq $want && $::btext == 2*$F && ($::bshots <= 5 || $::bk3 || $::bmin >= 4 && $::bmax == 5) && $::dropped == $::bdrop0}]
+		set kind [expr {[m boss_kind] ? 2 : ($::bk3 ? 3 : 1)}]
+		lappend ::bres [list $::bosses $kind [ships_in [m boss_alive]] $pts $k $::bshots $ok]
 		if {$::bosses == 1} {
 			set ::b1 [list $runs $want $::bhits_all $::bshots $::bmin $::bmax $::btext [expr {$::dropped - $::bdrop0}] $::score_model]
 		}
@@ -2586,11 +2636,17 @@ proc boss_frame {} {
 	set ::bm [list $st [m boss_x] [m boss_color] [m boss_kind]]
 	set ::brk_seen $::brk_all
 }
-set bhits_all 0 ; set bbrk 0
+set bhits_all 0 ; set bbrk 0 ; set bk3 0 ; set b3_seq {} ; set b3_full 0
 # The test fights the boss: the front's middle under the boss's, fire
-# pressed every other frame
+# pressed every other frame; boss 3 (Boss1 or Boss3, 1 hit left) and
+# Boss3 only after 4 s, the front steered to the right edge till then
+# (boss 3's rain, and Boss3's aim from afar)
 proc boss_hunt {} {
 	set t [expr {[m boss_x] + 32 - [m front_w]/2}]
+	if {($::bosses == 3 || $::bk3) && $::n - $::b0 < 4*$::F} {
+		keys [expr {[m ship_x] + [m front_w] < 256 ? 0x80 : 0}]
+		return
+	}
 	set x [m ship_x]
 	set k [expr {$x < $t - 1 ? 0x80 : ($x > $t + 1 ? 0x10 : 0)}]
 	if {$::n % 2} { set k [expr {$k | 0x01}] }
@@ -2601,7 +2657,9 @@ proc boss_end {} {
 	set offs [lsort -integer -unique $::boffs]
 	check {$::bbad == 0 && $::bosses == 4} "bosses after waves 5, 10, 15 and 20 = the model every frame: its sprites (patterns, colour, place), 32 px/s between columns 0 and 192, its rain (one every gap px at 70% of 230 px/s whatever the wave, 5 in flight at most, 4 or 5 once it's going), the hits (each bullet on its art: gone, the break sound (re)started ($::bbrk starts); every 10 the next colour of 5 7 3 2 10 11 9 8 13; 10 in 13: it dies), its booms, \"BONUS ddd POINTS\" for 2 s, its points by the front's share as it died, the next wave ($::bosses bosses: {boss ships points frames ok} $::bres; [expr {$::bbad ? "first wrong: $::bfirst" : "none wrong"}])"
 	lassign $::b1 runs want hits shots mn mx txt drop sc
-	check {$hits == 90 && $sc == 250 && [llength $offs] >= 32 && [lindex $offs 0] >= 0 && [lindex $offs end] <= 63} "boss 1, fought through by a 4-ship front: 90 hits ([expr {$hits}]), states $runs (want $want), $shots bullets from [llength $offs] of its 64 columns ($mn..$mx in flight), the bonus text $txt frames, the score 0 + 250 = $sc, $drop frames dropped"
+	set nb [llength $::boffs]
+	check {$hits == 90 && $sc == 250 && [llength $offs] >= ($nb/2 < 32 ? $nb/2 : 32) && [lindex $offs 0] >= 0 && [lindex $offs end] <= 63} "boss 1, fought through by a 4-ship front: 90 hits ([expr {$hits}]), states $runs (want $want), $shots bullets ($mn..$mx in flight); the Boss1 and Boss3 bullets from [llength $offs] of its 64 columns ($nb fired), the bonus text $txt frames, the score 0 + 250 = $sc, $drop frames dropped"
+	check {[lsort $::b3_seq] eq {0 1} && $::b3_vols >= 3 && $::b3_shots >= 5*$::b3_vols - 5 && $::b3_dxmax >= 100 && $::eb_aimed_n > 0} "Boss3 (bosses after waves 5 and 15: Boss[join [lmap k $::b3_seq {expr {$k ? 3 : 1}}] ", Boss"], in turn): Boss1's art and cruise; 1 s with no bullet, then 5 bullets 1/6 s apart from its columns, all aimed at the front's middle as the first one fired, at 70% of 230 px/s, by their own velocities every frame (the enemy bullet model): $::b3_vols volleys, $::b3_shots bullets ($::b3_full not fired with no free slot), |dx| up to $::b3_dxmax px, each passing the target within [format %.2f $::b3_errmax] px; $::eb_side gone off the screen's side"
 	b2_end
 }
 
@@ -2850,6 +2908,18 @@ proc eb_list {} {
 	for {set i 0} {$i < $::sym(EB_N)} {incr i} { lappend r [list [m ebullets [expr {2*$i}]] [m ebullets [expr {2*$i+1}]]] }
 	return $r
 }
+# ... and their aims (Boss3's: b3_on), at EB_FY.. from each record: {fy fx vy vx}
+proc s16 {v} { expr {$v >= 32768 ? $v - 65536 : $v} }
+proc eb_aims {} {
+	set r {}
+	for {set i 0} {$i < $::sym(EB_N)} {incr i} {
+		set o [expr {2*$i}]
+		lappend r [list [m ebullets [expr {$o + $::sym(EB_FY)}]] [m ebullets [expr {$o + $::sym(EB_FX)}]] \
+			[expr {[m ebullets [expr {$o + $::sym(EB_VY)}]] + 256*[m ebullets [expr {$o + $::sym(EB_VY) + 1}]]}] \
+			[s16 [expr {[m ebullets [expr {$o + $::sym(EB_VX)}]] + 256*[m ebullets [expr {$o + $::sym(EB_VX) + 1}]]}]]]
+	}
+	return $r
+}
 proc eb_live {} { set k 0 ; foreach b [eb_list] { if {[lindex $b 0]} { incr k } } ; return $k }
 # The enemies that can shoot, from RAM now: their bullets' places {Y X}
 # (under the art's last row, the art's column EB_DX, on screen)
@@ -2876,6 +2946,7 @@ set eb_rolls {} ; set eb_nat 0 ; set eb_nathit 0 ; set eb_full 0 ; set eb_none 0
 set eb_spawned {} ; set eb_prev {} ; set eb_w 0 ; set eb_epoch -1 ; set eb_S 0 ; set eb_k 0
 set eb_speed [dict create] ; set eb_ranks [dict create] ; set eb_last "" ; set eb_rolled 0 ; set eb_rolled_now 0
 set eb_gone 0 ; set eb_maxseen [dict create] ; set eb_frames 0 ; set cs_on 0 ; set lv_res {}
+set eb_prev_aim {} ; set eb_aimed 0 ; set eb_side 0 ; set eb_aimed_n 0
 proc eb_bad {s} { if {!$::eb_bad} { set ::eb_first "frame $::n: $s" } ; incr ::eb_bad }
 # A new wave begun (next_wave): the next frame, every enemy bullet goes
 set eb_fresh 0 ; set eb_began 0 ; set eb_wipe 0 ; set eb_wiped 0 ; set eb_wipes 0
@@ -2976,9 +3047,30 @@ proc eb_frame {} {
 			for {set k 0} {$k < 4} {incr k} { if {($mk >> $k & 1) && ![lindex $st $k]} { lappend alive $k } }
 		}
 		set b2w $::b2_ebwipe ; set ::b2_ebwipe 0
-		foreach p $::eb_prev {
+		# (Boss3 on as eb_move ran: each by its own velocity, in 1/256 px;
+		# gone off the screen's side; the hit test in its new column)
+		set aimed $::eb_aimed ; set wfrac {}
+		foreach p $::eb_prev a $::eb_prev_aim {
 			lassign $p y x
 			if {$y && ($::eb_wipe || $b2w)} { set y 0 ; incr wiped }
+			if {$aimed} {
+				lassign $a fy fx vy vx
+				if {$y} {
+					set y16 [expr {256*$y + $fy + $vy}] ; set x16 [expr {256*$x + $fx + $vx}]
+					if {$x16 < 0 || $x16 > 65535} { set y 0 ; incr ::eb_side } else {
+						set ny [expr {$y16 >> 8}] ; set x [expr {$x16 >> 8}] ; set fy [expr {$y16 & 255}] ; set fx [expr {$x16 & 255}]
+						if {[llength $alive]} {
+							set k [eb_ship_hit $x $y [expr {$ny + 2}] $sx0 $alive]
+							if {$k >= 0} { set ny 0 ; incr ::eb_shiphits ; if {$k ni $killed} { lappend killed $k } }
+						}
+						set y $ny
+						if {$y && $y + 2 > 183} { set y 0 ; incr ::eb_gone }
+					}
+				}
+				lappend wfrac [list $fy $fx]
+				lappend want [list $y $x]
+				continue
+			}
 			if {$y && [llength $alive]} {
 				set k [eb_ship_hit $x $y [expr {$y + $step + 2}] $sx0 $alive]
 				if {$k >= 0} { set y 0 ; incr ::eb_shiphits ; if {$k ni $killed} { lappend killed $k } }
@@ -2991,10 +3083,14 @@ proc eb_frame {} {
 			set k [lsearch -index 0 -exact $want 0]
 			if {$k < 0} { eb_bad "a bullet fired with no free slot" ; break }
 			lset want $k $b
+			if {$aimed} { lset wfrac $k {128 128} }   ;# (its velocity: the spawn's breakpoint checks it)
 		}
-		foreach wb $want cb $cur {
+		set caim [eb_aims]
+		foreach wb $want cb $cur wf $wfrac ca $caim {
 			if {$fresh} break
-			if {[lindex $wb 0] == 0 ? [lindex $cb 0] != 0 : $wb ne $cb} { eb_bad "slots $cur, want $want (step $step)" ; break }
+			if {[lindex $wb 0] == 0 ? [lindex $cb 0] != 0 : $wb ne $cb} { eb_bad "slots $cur, want $want (step $step[expr {$aimed ? ", aimed" : ""}])" ; break }
+			if {$aimed && [lindex $wb 0] && $wf ne [lrange $ca 0 1]} { eb_bad "aimed slots' fractions $caim, want $wfrac" ; break }
+			if {$aimed && [lindex $wb 0]} { incr ::eb_aimed_n }
 		}
 		# the ships the bullets hit start to die (boom image 1, its full
 		# count) in eb_move; the other living ones don't
@@ -3022,6 +3118,8 @@ proc eb_frame {} {
 	set ::ebsnap ""
 	set ::eb_wipe $::eb_began ; set ::eb_began 0
 	set ::eb_prev $cur
+	set ::eb_prev_aim [eb_aims]
+	set ::eb_aimed [m b3_on]    ;# (what eb_move sees next frame)
 	set ::eb_w [expr {[m boss_st] ? "boss" : [m wave_n]}]   ;# (what eb_speed sees next frame)
 }
 # The test's own enemy bullets (slots in order; {Y X}, the rest none), the
@@ -3036,8 +3134,13 @@ proc eb_set {bs} {
 		lassign [expr {$i < [llength $bs] ? [lindex $bs $i] : {0 0}}] y x
 		debug write memory [expr {$::sym(ebullets) + 2*$i}] $y
 		debug write memory [expr {$::sym(ebullets) + 2*$i + 1}] $x
+		# (aimed, Boss3 on: they stand still)
+		foreach o [list $::sym(EB_FY) $::sym(EB_FX) $::sym(EB_VY) [expr {$::sym(EB_VY) + 1}] $::sym(EB_VX) [expr {$::sym(EB_VX) + 1}]] {
+			debug write memory [expr {$::sym(ebullets) + 2*$i + $o}] 0
+		}
 	}
 	set ::eb_prev [eb_list]
+	set ::eb_prev_aim [eb_aims]
 	set ::eb_fresh 1     ;# (eb_frame, if it runs after this frame: nothing to compare)
 	set ::bitmap_skip 1
 }
@@ -3172,6 +3275,69 @@ proc stage_eb_hits {} {
 		lset want 2 0 [expr {[lindex $c 0] + [m eb_step]}]
 		set got [eb_list]
 		check {$st eq {1 1 0 1} && $lf eq [list $f0 $f0 0 $f0] && $got eq $want && $::dnew == 3} "enemy bullets on ships, staged, the next frame: ship 0 hit on its nose, ship 1 low on its art's column 0, ship 3 by two bullets (dying once) blow up; one in ship 2's column 0 over rows without pixels flies on: booms $st/$lf (want 1 1 0 1, $f0 frames), bullets $got (want $want), $::dnew death sound starts (want 3)"
+		at [expr {$::n + 1}] stage_aim_hits   ;# (after this frame's model)
+	}
+}
+# Boss3's aimed bullets on ships, staged (b3_on written; 1 px a frame
+# down, their own px across): a four-ship front again; next frame, one
+# from just right of the front moving 2 px left hits ship 3 (in its new
+# column); one on ship 0's nose column, over lines its art has there,
+# moving off the front's left flies on (the hit test is in its new
+# column); two moving off the screen's sides (from columns 254 and 1, 2 px
+# a frame) are gone: ship 3 dies, 1 death sound start
+proc stage_aim_hits {} {
+	if {[m call_on]} { at [expr {$::n + 1}] stage_aim_hits ; return }
+	set T $::sym(SHIP_TOP) ; set W $::W ; set nose $::sym(SHIP_NOSE_DX)
+	set stars [star_list] ; set near $::ebs_near
+	set ok 0
+	for {set sx0 40} {$sx0 < 200 && !$ok} {incr sx0} {
+		set y0 -1 ; set y1 -1
+		for {set y [expr {$T - 2}]} {$y < $T + 12} {incr y} {
+			if {$y0 < 0 && [eb_ship_hit [expr {$sx0 + 4*$W - 2}] $y [expr {$y + 3}] $sx0 {0 1 2 3}] == 3} { set y0 $y }
+			if {$y1 < 0 && [eb_ship_hit [expr {$sx0 + $nose}] $y [expr {$y + 3}] $sx0 {0 1 2 3}] == 0} { set y1 $y }
+		}
+		if {$y0 < 0 || $y1 < 0} continue
+		set ok 1
+		foreach {y x} [list $y0 [expr {$sx0 + 4*$W}] $y0 [expr {$sx0 + 4*$W - 2}] $y1 [expr {$sx0 + $nose}] $y1 [expr {$sx0 - 1}]] {
+			foreach e $stars {
+				lassign $e sx sy
+				if {$sy >= $y - 1 && $sy <= $y + 4 && ($sx/8 == $x/8 || ($sx-1)/8 == $x/8)} { set ok 0 }
+			}
+		}
+	}
+	incr sx0 -1
+	set ys -1
+	for {set y 60} {$y < 150 && $ys < 0} {incr y} {
+		set ys $y
+		foreach e $stars { lassign $e sx sy ; if {$sy >= $y - 1 && $sy <= $y + 4 && ($sx < 16 || $sx >= 248)} { set ys -1 } }
+	}
+	set ::ebs_near $near
+	if {!$ok || $ys < 0} { fail "aimed enemy bullets on ships, staged: no place free of stars" ; eb_stage_end ; return }
+	foreach {v k} [list 15 front_mask 4 front_slots [expr {4*$W}] front_w $sx0 ship_x] { debug write memory $::sym($k) $v }
+	for {set k 0} {$k < 4} {incr k} { debug write memory [expr {$::sym(boom_stage) + $k}] 0 ; debug write memory [expr {$::sym(boom_left) + $k}] 0 }
+	set bs [list [list $y0 [expr {$sx0 + 4*$W}]] [list $y1 [expr {$sx0 + $nose}]] [list $ys 254] [list $ys 1]]
+	eb_set $bs
+	foreach i {0 1 2 3} vx [list -512 [expr {-256*($nose + 1)}] 512 -512] {
+		set o [expr {$::sym(ebullets) + 2*$i}]
+		debug write memory [expr {$o + $::sym(EB_FY)}] 128 ; debug write memory [expr {$o + $::sym(EB_FX)}] 128
+		debug write memory [expr {$o + $::sym(EB_VY)}] 0 ; debug write memory [expr {$o + $::sym(EB_VY) + 1}] 1
+		debug write memory [expr {$o + $::sym(EB_VX)}] [expr {$vx & 255}] ; debug write memory [expr {$o + $::sym(EB_VX) + 1}] [expr {($vx >> 8) & 255}]
+	}
+	debug write memory $::sym(b3_on) 1
+	set ::eb_prev_aim [eb_aims]
+	set ::ebstage [list $sx0 $y1]
+	set ::ebhits 1 ; set ::dnew 0 ; set ::eb_side0 $::eb_side
+	say "staged aimed enemy bullets on the front at column $sx0: $bs"
+	at [expr {$::n + 1}] {
+		set ::ebhits 0
+		debug write memory $::sym(b3_on) 0
+		lassign $::ebstage sx0 y1
+		set st {} ; set lf {}
+		for {set k 0} {$k < 4} {incr k} { lappend st [m boom_stage $k] ; lappend lf [m boom_left $k] }
+		set f0 [m boom_frames]
+		set want [list {0 0} [list [expr {$y1 + 1}] [expr {$sx0 - 1}]] {0 0} {0 0} {0 0}]
+		set got [lmap b [eb_list] {expr {[lindex $b 0] ? $b : {0 0}}}]
+		check {$st eq {0 0 0 1} && $lf eq [list 0 0 0 $f0] && $got eq $want && $::dnew == 1} "Boss3's aimed bullets on ships, staged, the next frame: one moving into ship 3 from the front's right hits it (in its new column); one leaving ship 0's nose column for the front's left flies on; two leaving the screen's sides are gone: booms $st/$lf (want 0 0 0 1, $f0 frames), bullets $got (want $want), $::dnew death sound starts (want 1)"
 		eb_stage_end
 	}
 }
@@ -3519,7 +3685,7 @@ proc attract_begin {} {
 	set F [m fps]
 	check {$::sn == 27*$F} "the title left alone after $::twhy: attract mode $::attracts after $::sn frames (want [expr {27*$F}]: the title 20 s, the high score list 7 s)"
 	check {[vdp_r1] & 0x40} "attract mode $::attracts: display on (R1 [format %02X [vdp_r1]])"
-	# runs 2, 4, ...: a boss instead of wave 1, Boss1 and Boss2 in turn
+	# runs 2, 4, ...: a boss instead of wave 1, Boss1 (or Boss3: a coin) and Boss2 in turn
 	set boss [expr {$::attracts % 2 ? 0 : ($::attracts % 4 ? 1 : 2)}]
 	top_want
 	set bad [top_bad]
@@ -3540,7 +3706,7 @@ proc attract_begin {} {
 		set gone 1 ; set kinds {}
 		set kinds [en_sts]
 		if {$boss == 1} { set gone [expr {[lsort -unique $kinds] eq [list $::sym(EN_GONE)]}] }
-		check {[m boss_st] == $::sym(BS_FIGHT) && ([m boss_kind] != 0) == ($boss == 2) && [m form_enemy] == $w - 1 && [m wave_n] == $w - 1 && [m form_cidx] == ($w - 1) % $::sym(FORM_COLORS_N) && $gone && [m b2_shown] == ($boss == 2)} "attract mode $::attracts: Boss$boss instead of the first wave, as after wave $w (boss_st [m boss_st], boss_kind [m boss_kind], form_enemy [m form_enemy], wave_n [m wave_n], form_cidx [m form_cidx], enemies' states $kinds, b2_shown [m b2_shown])"
+		check {[m boss_st] == $::sym(BS_FIGHT) && ([m boss_kind] != 0) == ($boss == 2) && [m form_enemy] == $w - 1 && [m wave_n] == $w - 1 && [m form_cidx] == ($w - 1) % $::sym(FORM_COLORS_N) && $gone && [m b2_shown] == ($boss == 2) && ($boss == 1 || ![m b3_on])} "attract mode $::attracts: [expr {$boss == 2 ? "Boss2" : ([m b3_on] ? "Boss3 (Boss1's turn: the coin)" : "Boss1 (the coin)")}] instead of the first wave, as after wave $w (boss_st [m boss_st], boss_kind [m boss_kind], form_enemy [m form_enemy], wave_n [m wave_n], form_cidx [m form_cidx], enemies' states $kinds, b2_shown [m b2_shown])"
 	}
 	check_reserves 4
 	set ::attr 1 ; set ::an 0 ; set ::att_bad 0 ; set ::att_first ""

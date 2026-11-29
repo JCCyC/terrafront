@@ -124,12 +124,12 @@ frame `splash` sees; `title_left`), then the high score list 7 s (below),
 plays a pseudo-game (`attract`, set by
 `splash`) for 40 s (`ATTRACT_MS`, `att_left`; or till game over's 10 s,
 if that comes first): a new game's start (`attract_init`; every other
-run, user's spec, a boss instead of wave 1, Boss1 and Boss2 in turn:
+run, user's spec, a boss instead of wave 1, Boss1 (or Boss3, by the coin) and Boss2 in turn:
 `att_runs`, kept until a reset, before `game_ram`, odd: as after wave
 `ATTRACT_BOSS1` (5) or `BOSS2_AFTER`, the waves before it counted as
 played, every enemy gone, `boss_begin` called; level 1; runs from
 power-on: wave 1, Boss1, wave 1, Boss2, ...; the test checks each run's
-start: attract modes 2 and 4 Boss1 and Boss2), but the top
+start: attract modes 2 and 4 Boss1 or Boss3, and Boss2), but the top
 status row stays as the title had it (the last game's level, wave and
 score; none at power-on: `splash` clears from row 1 on, `level_text` and
 `show_score` do nothing, `lw_text` and `score_shown` kept for the next
@@ -379,6 +379,28 @@ line 24, a random one of its columns; rolls of 0..15 then). Its death
 (`boss_dies`): every enemy gone, the enemy bullets wiped by that frame's
 `eb_move`, the volleys gone (`b2_vanish`, `move_bullets`), its bitmap
 blank (`b2_erase`).
+**Boss3** (user's spec; `b3_on`, `boss_kind` 0): Boss1's art, cruise,
+hits, colours, death, booms and bonus, its bullets aimed (`boss3_fire`
+from `boss_fire`): its clock in 1/300 s (`b3_clock`, `eb_tick`): 1 s
+(`B3_WAIT_MS`) with none, then the front's middle now (`ship_x` +
+`front_w`/2, `b3_tx`) the target and 5 (`B3_SHOTS`) bullets 1/6 s apart
+(`B3_RATE`, `b3_left`), each from a random one of its 64 columns, top on
+line 24, in the first free slot (none free: none), straight at the point
+where its middle line (top + 1) is on the front's art's middle line
+(`B3_AIM_Y`, 175; `B3_DY` 150 lines down), at 70% of 230 px/s along its
+way (`B3_EB_PCT`); then again (1 s after the fifth). Each aimed bullet
+has its own fractions and velocity (1/256 px a frame: `eb_frac`, `eb_vy`,
+`eb_vx` signed, at `EB_FY`.. from its record; fractions 80h at the start;
+`B3_DIRS`, a Lua-built table of {cos, sin} × 255 by |dx|, times
+`b3_speed`, a rate, in `b3_vel`); while `b3_on` (set at its
+`boss_begin`, cleared at the next wave's, `next_wave.wave`) `eb_move`
+moves every bullet so (`eb_aimed`): gone off the screen's side, the
+ship hit test (`eb_hit`) in its new column over its old top to its new
+bottom, gone past line 183 as ever. User's spec: the bosses after wave 5
+are Boss1 and Boss3 in turn (`b3_next`, toggled at each), a coin at each
+game's start (`new_game`, after `init_stars` seeds `rand`) picking the
+first: a level's bosses 1, 2, 3, 2, ... or 3, 2, 1, 2, ...; attract
+mode's and the cheat key 1's go by it too.
 Behind it all, 15
 one-pixel light grey stars (random columns, random lines, never two on a
 line) scroll left at 10 px/s (1 px every 6 frames at 60 Hz, every 5 at
@@ -656,6 +678,19 @@ the staged test below. Then the enemies' part, hits on,
   boss 2 fought all through by a 1-ship front (17 spawns), boss 4 with 1
   hit left (its colours written to VRAM too); the points from its
   enemies written off at its death (the score as it began).
+  Bosses 1 and 3 (after waves 5 and 15) are Boss1 and Boss3, one each, in
+  turn (`b3_on` at each begin, `b3_next` the other; the coin's order
+  logged); boss 3 and Boss3 are left alone 4 s first (fire held, the front steered
+  to the right edge: its rain, and Boss3's aim from afar). Boss3's rain
+  every frame: a bullet exactly at 1 s, then every 1/6 s for 5, 1 s on
+  again (its clock from `eb_tick`; with all 5 slots taken, none), a
+  breakpoint at `boss3_fire.shoot`: line 24, one of its columns,
+  fractions 80h, the volley's target the front's middle at its first
+  bullet and kept, its velocity within 3/256 px a frame of 70% of
+  230 px/s towards the target point and passing it within 1.5 px; the
+  enemy bullet model moves aimed bullets by their own velocities
+  (`b3_on` as `eb_move` ran; their fractions too; `eb_set` writes zero
+  velocities).
   Then the enemy bullets' levels (rolls forced to hit): the
   wave then (21) and waves 1..8 (`wave_n` written): the speed, and with
   one fewer than the most in flight (the test's own bullets, two sharing
@@ -666,7 +701,11 @@ the staged test below. Then the enemies' part, hits on,
   star shares the bullets' bytes): next frame, one on ship 0's nose and
   one low on ship 1's column 0 hit them, two on ship 3 kill it once, one
   in ship 2's column 0 over its rows without pixels flies on; 3 death
-  sound starts. Then game over, twice: 1 reserve left (RAM), the front
+  sound starts. Then Boss3's aimed bullets staged (`b3_on` written, 1 px
+  a frame down): one moving 2 px left from just right of a four-ship
+  front hits ship 3 (its new column), one leaving ship 0's nose column
+  off the front's left flies on, two leaving the screen's sides are
+  gone; 1 death sound start. Then game over, twice: 1 reserve left (RAM), the front
   killed (`tkill 1 2 3 4`): it's called up, no game over; killed again:
   GAME OVER in the middle row that frame (VRAM against `font.py --raw`),
   intact every frame of game over (a star and an enemy bullet the test

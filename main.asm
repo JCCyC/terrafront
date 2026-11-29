@@ -88,6 +88,10 @@
 ; eight ship booms side by side, then "BONUS ddd POINTS" (BOSS_PTS by the
 ; front's share as it died) in the screen's middle for BONUS_TEXT_MS, then
 ; the points, and the next wave.
+; Boss3 takes turns with it (a coin at a game's start picks the first):
+; Boss1's art and cruise, its bullets aimed: B3_WAIT_MS with none, then
+; B3_SHOTS 1/B3_RATE s apart, from random columns of its lower edge,
+; straight at where the front's middle was as the first one fired.
 ; After wave BOSS2_AFTER (10) of a level, Boss2 (images/boss2.png) instead:
 ; still, in the bitmap at the playfield's top, centred (no star or bullet
 ; drawn in its cells), over a line of B2_PAIRS pairs of a random enemy
@@ -118,8 +122,9 @@
 ; above it, presses fire at random,
 ; and every ATTRACT_CALL_MS calls up a reserve ship with a chance of 1 in
 ; ATTRACT_CALL_CHANCE, through the game's own controls code (virtual keys).
-; Every other run starts with a boss instead of wave 1, Boss1 and Boss2 in
-; turn (runs from power-on: wave 1, Boss1, wave 1, Boss2, wave 1, ...).
+; Every other run starts with a boss instead of wave 1, Boss1 (or Boss3,
+; by the game's coin) and Boss2 in turn (runs from power-on: wave 1,
+; Boss1, wave 1, Boss2, wave 1, ...).
 ; A press of fire (space or either joystick's button A) ends it at once;
 ; then, and at its end, it's back to the title. A press of Ctrl-V ends it
 ; too, and the title comes with the easter egg up.
@@ -166,7 +171,7 @@ RAM_BASE        equ 0E000h
 ; minor (bytes), patch (word, little-endian)
 VERSION_MAJOR   equ 0
 VERSION_MINOR   equ 10
-VERSION_PATCH   equ 0
+VERSION_PATCH   equ 1
 
 ; ---- Tunables --------------------------------------------------------------
 
@@ -367,6 +372,19 @@ B2_SPAWN_AT     equ 4           ; living enemies this many or fewer: it spawns a
 B2_SPAWNS       equ 17          ; ... this many at most
 B2_DESC_MS      equ 500         ; ... coming down from just above the screen to its slot in this long (the line stops meanwhile)
 ;
+; Boss3: Boss1 (its art, its cruise, its hits, colours, booms and bonus)
+; but its bullets aimed: B3_WAIT_MS with none, then it takes the front's
+; middle (its span's, on its art's middle line) as the target and fires
+; B3_SHOTS bullets, 1/B3_RATE s apart, each from a random column of its
+; lower edge straight at that point, at B3_EB_PCT % of BULLET_SPEED along
+; its way; then again. The bosses after wave 5 of each level are Boss1
+; and Boss3 in turn (a coin at a game's start picks the first), so a
+; level's bosses go 1, 2, 3, 2, ... or 3, 2, 1, 2, ...
+B3_WAIT_MS      equ 1000
+B3_SHOTS        equ 5
+B3_RATE         equ 6
+B3_EB_PCT       equ BOSS_EB_PCT
+;
 ; A cheat for playtesting: key 1 (a press, in a game, not in game over nor
 ; during a boss) goes to the level's next boss: that frame its wave's
 ; enemies are gone (no bonus ship counted), the level text shows the wave
@@ -436,6 +454,16 @@ BOSS_X_MAX      equ 256-BOSS_MARGIN-BOSS_W
 BOSS_EB_Y       equ BOSS_Y+BOSS_H
 BOSS_EB_RUN     equ PLAY_BOTTOM+2-BULLET_H-BOSS_EB_Y    ; (eb_move: gone once its top would reach line BOSS_EB_Y + this)
         assert BOSS_EB_N <= EB_N && BOSS_EB_RUN+256/50+BOSS_EB_N < 256
+; Boss3: its clock in 1/300 s (enemy_fire's); its bullets' middle line
+; (their top + 1) starts B3_DY lines over the target's, B3_AIM_Y (the
+; front's art's middle); B3_DIRS: their way's {cos, sin} x 255 by |dx|
+B3_WAIT_TICKS   equ B3_WAIT_MS*300/1000
+B3_GAP_TICKS    equ 300/B3_RATE
+B3_AIM_Y        equ SHIP_TOP+(SHIP_ART_T+SHIP_ART_B)/2
+B3_DY           equ B3_AIM_Y-(BOSS_EB_Y+1)
+        assert B3_WAIT_MS*300%1000 == 0 && 300%B3_RATE == 0 && B3_GAP_TICKS > 300/50 && B3_WAIT_TICKS > 300/50
+        assert B3_SHOTS >= 1 && B3_SHOTS <= EB_N && B3_DY > 0
+        assert BULLET_SPEED*B3_EB_PCT*256/(100*50) < 1024     ; (under 4 px a frame: eb_aimed's Y can't wrap)
 ; Boss2: its art's box (BOSS_W x BOSS_H, as Boss1's) in the bitmap at
 ; (B2_X, B2_Y), whole cells; the pairs' line: their art's first line
 ; B2_LINE_TOP; a spawned pair's sprite starts B2_DESC_FROM lines above
@@ -717,6 +745,7 @@ list_frames:    ds 2            ; frames the high score list shows on the title'
 rep_delay:      ds 1            ; initials: frames a direction is held before it repeats ...
 rep_frames:     ds 1            ; ... and between repeats
 done_frames:    ds 1            ; ... the entry done: frames the list stays
+b3_speed:       ds 2            ; Boss3's bullets: their speed, 1/256 px a frame, x 256 / 255 (b3_vel)
 RATES_SIZE      equ $-rates
 frames:         ds 1            ; +1 every frame interrupt
 entropy:        ds 2            ; the splash's key press and release times, mixed; never 0 once a key moved
@@ -808,6 +837,12 @@ boss_alive:     ds 1            ; the front's living ships as it died (its bonus
 boss_done:      ds 1            ; nonzero: the boss after this wave is over (next_wave.go: the next wave)
 boss_kind:      ds 1            ; 0: Boss1; nonzero: Boss2
 boss_art:       ds 2            ; its art for the hits: BOSS_PATTERN or BOSS2_PATTERN (boss_px)
+; Boss3 (Boss1 with boss_kind 0, its bullets aimed)
+b3_on:          ds 1            ; nonzero: the boss is Boss3 (from its start to the next wave's: eb_move moves the bullets as aimed)
+b3_next:        ds 1            ; nonzero: the next boss after wave 5 is Boss3 (a coin at the game's start; then in turn)
+b3_clock:       ds 2            ; 1/300 s to its next bullet
+b3_left:        ds 1            ; its volley's bullets still to fire (0: waiting for the next volley)
+b3_tx:          ds 1            ; its volley's target column (the front's middle)
 ; Boss2: in the bitmap while b2_shown (no star or bullet drawn in its cells:
 ; over_at); the pairs' line at b2_pos (0..b2_range, its left end 0)
 b2_shown:       ds 1
@@ -835,6 +870,15 @@ bonus_buf:      ds BONUS_LEN+1
 bonus_half:     ds 1            ; nonzero: the text's second half still to print (its first character)
 volleys:        ds MAX_VOLLEYS*VOLLEY
 ebullets:       ds EB_N*EB      ; the enemies' bullets
+; ... aimed (Boss3's, b3_on), each one's at the same offset from its record:
+eb_frac:        ds EB_N*EB      ; ... {Y's fraction, X's fraction} (1/256 px)
+eb_vy:          ds EB_N*EB      ; ... its 1/256 px a frame down ...
+eb_vx:          ds EB_N*EB      ; ... and across (signed: < 0 to the left)
+EB_FY           equ eb_frac-ebullets
+EB_FX           equ EB_FY+1
+EB_VY           equ eb_vy-ebullets
+EB_VX           equ eb_vx-ebullets
+        assert EB_VX+1 < 128
 eb_acc:         ds 2            ; ... their Bresenham remainder (1/100 px), one for all
 eb_step:        ds 1            ; ... this frame's px
 eb_clock:       ds 1            ; ... 1/300 s since the last roll
@@ -1150,7 +1194,10 @@ new_game:
         ld (sat_buf+SAT_SIZE-1),a
 
         call init_sound
-        call init_stars         ; (drawn by the first move_stars)
+        call init_stars         ; (drawn by the first move_stars; seeds rand)
+        call rand               ; a coin: the first boss after wave 5 Boss1 or Boss3
+        and 1
+        ld (b3_next),a
         ld a,(attract)
         or a
         call nz,attract_init
@@ -2197,7 +2244,7 @@ joy_r14:
 ; time, the real input all held (a press must come after it), the first
 ; think in think_frames, the first call-up roll ATTRACT_CALL_MS on, a random
 ; target column. Every other run (att_runs odd) a boss instead of wave 1,
-; Boss1 and Boss2 in turn: the waves before it counted as played
+; Boss1 (or Boss3: boss_begin's coin) and Boss2 in turn: the waves before it counted as played
 ; (form_enemy, form_cidx, wave_n, as cheat_boss), every enemy gone, the
 ; boss begun (its sprites from build_sat's SAT on; Boss2 in the bitmap
 ; now, the display off); the level stays 1, the next wave the one after it
@@ -2898,6 +2945,9 @@ eb_move:
         ld (eb_step),a
         ld a,(eb_wipe)
         ld c,a
+        ld a,(b3_on)
+        or a
+        jr nz,eb_aimed
         ld ix,ebullets
         ld b,EB_N
 .e:     ld a,(ix+EB.Y)
@@ -2938,6 +2988,69 @@ eb_move:
         ret
         assert EB == 2 && PLAY_BOTTOM+(BULLET_SPEED*255/100+49)/50 < 256
         assert SHIP_TOP+SHIP_ART_T+1-BULLET_H <= PLAY_BOTTOM+2-BULLET_H
+
+; eb_move with Boss3 on (b3_on; C = eb_wipe): each enemy bullet in flight
+; erased and moved by its own velocity (eb_vy, eb_vx; 1/256 px); gone if a
+; new wave began last frame, once it would leave the screen's side, if it
+; hits a ship (eb_hit, in its new column, over its old top to its new
+; bottom), or once its bottom would leave the playfield
+eb_aimed:
+        ld ix,ebullets
+        ld b,EB_N
+.e:     ld a,(ix+EB.Y)
+        or a
+        jr z,.next
+        push bc
+        ld e,a
+        ld d,(ix+EB.X)
+        ld c,0
+        call bullet_px          ; erased
+        pop bc
+        inc c
+        dec c
+        jr nz,.gone             ; a new wave
+        ld l,(ix+EB_FY)
+        ld h,(ix+EB.Y)
+        ld e,(ix+EB_VY)
+        ld d,(ix+EB_VY+1)
+        add hl,de               ; (no carry: under 4 px a frame, from line 183 at most)
+        push hl                 ; its new top (H), and fraction
+        ld l,(ix+EB_FX)
+        ld h,(ix+EB.X)
+        ld e,(ix+EB_VX)
+        ld d,(ix+EB_VX+1)
+        add hl,de
+        sbc a,a                 ; (a carry out)
+        xor d                   ; bit 7: the carry unlike the velocity's sign: off the screen
+        pop de                  ; D = its new top, E = its fraction
+        jp m,.gone
+        ld (ix+EB_FY),e
+        ld (ix+EB_FX),l
+        ld (ix+EB.X),h
+        ld a,d
+        cp SHIP_TOP+SHIP_ART_T+1-BULLET_H
+        jr c,.keep              ; its new bottom over the front's art
+        push bc
+        push de
+        ld c,(ix+EB.Y)
+        add a,BULLET_H-1
+        ld e,a                  ; the lines covered: its old top to its new bottom
+        ld d,h                  ; (its new column)
+        call eb_hit
+        pop de
+        pop bc
+        jr c,.gone
+        ld a,d
+        cp PLAY_BOTTOM+2-BULLET_H
+        jr c,.keep              ; else its bottom off the playfield
+.gone:  xor a
+.keep:  ld (ix+EB.Y),a
+.next:  inc ix
+        inc ix
+        djnz .e
+        xor a
+        ld (eb_wipe),a
+        ret
 
 ; HL = this wave's enemy bullet speed in 1/100 px a second (BULLET_SPEED *
 ; EB_SPEED_LIST's %; the boss's, BOSS_EB_PCT, while there is one)
@@ -4562,7 +4675,9 @@ next_wave:
         jr nz,.wave             ; the boss after it is over
         call boss_after
         jp c,boss_begin
-.wave:  ld hl,wave_n            ; (stays at 255)
+.wave:  xor a                   ; (Boss3's bullets, if any, are wiped as straight ones)
+        ld (b3_on),a
+        ld hl,wave_n            ; (stays at 255)
         inc (hl)
         jr nz,.wn
         dec (hl)
@@ -4748,16 +4863,29 @@ boss_after:
         ret
 
 ; The boss begins (next_wave.go, instead of the next wave; it shows from
-; this frame's SAT on): Boss2 after BOSS2_AFTER (boss2_begin); Boss1 at
-; its left end going right, in its first colour;
-; its bullets one every boss_gap px they move: BOSS_EB_N * boss_gap at
+; this frame's SAT on): Boss2 after BOSS2_AFTER (boss2_begin); else Boss1
+; or Boss3 (b3_next, then the other one next time) at its left end going
+; right, in its first colour;
+; Boss1's bullets one every boss_gap px they move: BOSS_EB_N * boss_gap at
 ; least BOSS_EB_RUN + the longest step - 1, so that the one fired
-; BOSS_EB_N before is gone by then (at BOSS_EB_PCT %: eb_speed)
+; BOSS_EB_N before is gone by then (at BOSS_EB_PCT %: eb_speed); Boss3's
+; first volley B3_WAIT_MS on
 boss_begin:
+        xor a
+        ld (b3_on),a
         ld a,(form_enemy)
         inc a
         cp BOSS2_AFTER
         jp z,boss2_begin
+        ld hl,b3_next
+        ld a,(hl)
+        ld (b3_on),a
+        xor 1
+        ld (hl),a
+        ld hl,B3_WAIT_TICKS
+        ld (b3_clock),hl
+        xor a
+        ld (b3_left),a
         ld hl,BOSS_PATTERN
         ld (boss_art),hl
         xor a
@@ -4842,6 +4970,9 @@ boss_fire:
         ld a,(boss_kind)        ; (Boss2: one of enemy_fire's shooters)
         or a
         ret nz
+        ld a,(b3_on)
+        or a
+        jp nz,boss3_fire
         ld a,(boss_gap)
         ld c,a
         ld a,(eb_step)
@@ -4876,6 +5007,117 @@ boss_fire:
 .keep:  ld (hl),a
         ret
         assert (BOSS_W & (BOSS_W-1)) == 0 && BOSS_X_MAX+BOSS_W <= 256
+
+; Boss3 fighting (boss_fire): every B3_WAIT_TICKS + (B3_SHOTS - 1) *
+; B3_GAP_TICKS of its clock (1/300 s), a volley: at its first bullet the
+; front's middle now (ship_x + front_w / 2, on line B3_AIM_Y) its target;
+; its bullets B3_GAP_TICKS apart, each from a random column of the boss's
+; lower edge (top line BOSS_EB_Y) in the first free slot (none free: none)
+; and aimed at the target: its velocity B3_DIRS's {cos, sin} for |dx| at
+; b3_speed (b3_vel), its fractions a half (the pixels' middles)
+boss3_fire:
+        ld a,(eb_tick)
+        ld e,a
+        ld d,0
+        ld hl,(b3_clock)
+        or a
+        sbc hl,de
+        jr z,.due
+        jr c,.due
+        ld (b3_clock),hl
+        ret
+.due:   ld de,B3_GAP_TICKS      ; HL = the time past due (0 or less)
+        ld a,(b3_left)
+        or a
+        jr nz,.next
+        ld a,(front_w)          ; a volley: its target
+        srl a
+        ld b,a
+        ld a,(ship_x)
+        add a,b
+        ld (b3_tx),a
+        ld a,B3_SHOTS
+.next:  dec a
+        ld (b3_left),a
+        jr nz,.gap
+        ld de,B3_WAIT_TICKS
+.gap:   add hl,de
+        ld (b3_clock),hl
+        ld ix,ebullets
+        ld b,EB_N
+        ld de,EB
+.find:  ld a,(ix+EB.Y)
+        or a
+        jr z,.free
+        add ix,de
+        djnz .find
+        ret                     ; none free
+.free:  call rand
+        and BOSS_W-1
+        ld c,a
+        ld a,(boss_x)
+        add a,c
+        ld c,a                  ; C = its column
+        ld (ix+EB.Y),BOSS_EB_Y
+        ld (ix+EB.X),a
+        ld (ix+EB_FY),80h
+        ld (ix+EB_FX),80h
+        ld a,(b3_tx)
+        ld b,0                  ; B = 0: going right, FFh: left
+        sub c
+        jr nc,.abs
+        neg
+        dec b
+.abs:   ld l,a                  ; |dx|
+        ld h,0
+        add hl,hl
+        ld de,B3_DIRS
+        add hl,de
+        ld a,(hl)               ; cos
+        inc hl
+        ld c,(hl)               ; sin
+        push bc
+        call b3_vel
+        ld (ix+EB_VY),l
+        ld (ix+EB_VY+1),h
+        pop bc
+        ld a,c
+        push bc
+        call b3_vel
+        pop bc
+        inc b
+        jr nz,.vx               ; going right
+        xor a                   ; left: negative
+        sub l
+        ld l,a
+        sbc a,a
+        sub h
+        ld h,a
+.vx:    ld (ix+EB_VX),l
+        ld (ix+EB_VX+1),h
+        push ix
+        pop hl
+.shoot:                         ; (test.tcl: HL = the bullet's {Y X}, its aim set)
+        ret
+        assert B3_WAIT_TICKS+B3_GAP_TICKS < 32768
+
+; HL = A x b3_speed / 256 (A = 255 for b3_speed itself: B3_DIRS' scale)
+b3_vel:
+        ld de,(b3_speed)
+        ld hl,0
+        ld c,0
+        ld b,8
+.m:     add hl,hl
+        rl c
+        rla
+        jr nc,.n
+        add hl,de
+        jr nc,.n
+        inc c
+.n:     djnz .m
+        ld l,h
+        ld h,c
+        ret
 
 ; The volley at IX against the boss (fighting), where it shows now: each
 ; bullet whose column has a pixel of its art on lines D..E (the lines it
@@ -7742,6 +7984,7 @@ RATES_60:       db 60, SHIP_SPEED/60, SHIP_SPEED%60, BULLET_SPEED/60, BULLET_SPE
                 dw EGG_SECS*60
                 dw HI_LIST_MS*60/1000
                 db HI_REPEAT_DELAY_MS*60/1000, HI_REPEAT_MS*60/1000, HI_DONE_MS*60/1000
+                dw (BULLET_SPEED*B3_EB_PCT*65536+100*255*60/2)/(100*255*60)
 RATES_50:       db 50, SHIP_SPEED/50, SHIP_SPEED%50, BULLET_SPEED/50, BULLET_SPEED%50
                 db CALL_SPEED/50, CALL_SPEED%50, STAR_SPEED/50, STAR_SPEED%50
                 db FORM_TICK_RATE/50, FORM_TICK_RATE%50
@@ -7760,6 +8003,7 @@ RATES_50:       db 50, SHIP_SPEED/50, SHIP_SPEED%50, BULLET_SPEED/50, BULLET_SPE
                 dw EGG_SECS*50
                 dw HI_LIST_MS*50/1000
                 db HI_REPEAT_DELAY_MS*50/1000, HI_REPEAT_MS*50/1000, HI_DONE_MS*50/1000
+                dw (BULLET_SPEED*B3_EB_PCT*65536+100*255*50/2)/(100*255*50)
         assert RATES_50-RATES_60 == RATES_SIZE && BOOM_STAGES == 3
         assert HI_LIST_MS*60%1000 == 0 && HI_LIST_MS*50%1000 == 0 && HI_LIST_MS*50/1000 > 0
         assert HI_REPEAT_DELAY_MS*60%1000 == 0 && HI_REPEAT_DELAY_MS*50%1000 == 0 && HI_REPEAT_DELAY_MS*60/1000 < 256 && HI_REPEAT_DELAY_MS*50/1000 > 0
@@ -7793,6 +8037,20 @@ EB_PCTS_N       equ $-EB_PCTS
 EB_MAXES:       db EB_MAX_LIST
 EB_MAXES_N      equ $-EB_MAXES
         assert EB_PCTS_N < 256 && EB_MAXES_N < 256
+
+; Boss3's bullets' ways: for |dx| = 0..255 (the target's column less the
+; bullet's), {cos, sin} x 255 of the way from its middle line to the
+; target's, B3_DY lines down
+B3_DIRS:
+        lua allpass
+        local d = sj.get_label("B3_DY")
+        if d == nil or d <= 0 then d = 1 end
+        for dx = 0, 255 do
+            local l = math.sqrt(dx * dx + d * d)
+            sj.add_byte(math.floor(255 * d / l + 0.5))
+            sj.add_byte(math.floor(255 * dx / l + 0.5))
+        end
+        endlua
 
 PRESS_TEXT:     db "PRESS SPACE OR FIRE TO BEGIN",0
 PRESS_LEN       equ $-PRESS_TEXT-1

@@ -56,5 +56,8 @@ free); the BIN's RAM moved to CF00h (its IM 2 jump at D8D8h, under
 so the BIN runs out first. Past that (about 19.75 KB of code) the BIN
 needs another layout (part of it in page 1's RAM).
 
+Boss3 (2026-11-29, 0.10.1) took about 1 KB (its 512-byte aim table
+included): the BIN's code now ends at C993h, about 1.4 KB under CF00h.
+
 **Decision:** the user's (2026-11-24): extend when a step needs it; no
 need to squeeze code to stay in the limits.

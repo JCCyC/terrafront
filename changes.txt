@@ -1,5 +1,12 @@
 TERRA FRONT - CHANGES
 
+Version 0.10.1
+
+- A new boss after wave 5: it looks and moves like the old one, but
+  every second it fires a burst of five bullets aimed at the front. It
+  and the old boss take turns, level by level (which one comes first is
+  left to chance).
+
 Version 0.10.0
 
 - Version number bump.
