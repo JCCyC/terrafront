@@ -1,5 +1,10 @@
 TERRA FRONT - CHANGES
 
+Version 1.0.3
+
+- The bosses' bullets are a little faster: as fast as the first wave's
+  (72% of your bullets' speed; they were 70%).
+
 Version 1.0.2
 
 - The boss that fires aimed bursts now aims each bullet at where the

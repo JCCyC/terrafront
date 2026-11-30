@@ -171,7 +171,7 @@ RAM_BASE        equ 0E000h
 ; minor (bytes), patch (word, little-endian)
 VERSION_MAJOR   equ 1
 VERSION_MINOR   equ 0
-VERSION_PATCH   equ 2
+VERSION_PATCH   equ 3
 
 ; ---- Tunables --------------------------------------------------------------
 
@@ -349,7 +349,7 @@ EB_N            equ 5           ; slots: EB_MAX_LIST's largest
 BOSS_MARGIN     equ 0           ; it cruises left and right at the playfield's top, turning this many px from either edge ...
 BOSS_SPEED      equ 32          ; ... at this many px/s
 BOSS_EB_N       equ 5           ; its bullets rain at the rate that keeps this many in flight ...
-BOSS_EB_PCT     equ 70          ; ... at this % of BULLET_SPEED (wave 1's, whatever the wave)
+BOSS_EB_PCT     equ 72          ; ... at this % of BULLET_SPEED (wave 1's, EB_SPEED_LIST's first, whatever the wave)
 BOSS_HITS       equ 10          ; hits a colour: then the next of FORM_COLOR_REDDENING; past its last, it dies
 BOSS_PTS        equ 500         ; its death's bonus with a one-ship front (with more, SHARE_2..4 % of it) ...
 BONUS_TEXT_MS   equ 2000        ; ... shown this long in the screen's middle (OVER_ROW) after its boom; then the score, the next wave

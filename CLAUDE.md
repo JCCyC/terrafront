@@ -307,7 +307,7 @@ on line 8, from column 0 going right, cruising at 32 px/s
 `BOSS_MARGIN` 0), one way in 6 s (Bresenham, reflected at the ends;
 `boss_move`, from `next_wave`). It
 rains enemy bullets (the same slots, `eb_move`, `eb_draw`, `eb_hit`; at
-`BOSS_EB_PCT` 70% of 230 px/s, wave 1's, whatever the wave: `eb_speed`
+`BOSS_EB_PCT` 72% of 230 px/s, wave 1's, whatever the wave: `eb_speed`
 while `boss_st` isn't 0) from a random one of its 64 columns,
 their top on line 24 (`boss_fire`, after `enemy_fire`, which runs on
 with no enemy able): one every `boss_gap` px they move, worked out at
@@ -373,7 +373,7 @@ frame) a pair in a random free slot (Claude's choice), coming down from
 (`B2_DESC_MS`; `b2_desc`, `b2_drem`), the line still meanwhile, one at a
 time; not hit while its art box is partly above line 0 (`hit_lines`),
 and it doesn't shoot while it comes; shot: its way down is over. Enemy
-bullets as wave 1's (70%, at most 3: `wave_entry` gives a boss the first
+bullets as wave 1's (72%, at most 3: `wave_entry` gives a boss the first
 entry), the boss one more shooter (user's choice: `enemy_fire` adds it,
 line 24, a random one of its columns; rolls of 0..15 then). Its death
 (`boss_dies`): every enemy gone, the enemy bullets wiped by that frame's
@@ -388,7 +388,7 @@ line 24, in the first free slot (none free: none), each aimed (user's
 spec) at the front's middle as it fires (`ship_x` + `front_w`/2,
 `b3_tx`), straight at the point
 where its middle line (top + 1) is on the front's art's middle line
-(`B3_AIM_Y`, 175; `B3_DY` 150 lines down), at 70% of 230 px/s along its
+(`B3_AIM_Y`, 175; `B3_DY` 150 lines down), at 72% of 230 px/s along its
 way (`B3_EB_PCT`); then again (0.8 s after the fifth). Each aimed bullet
 has its own fractions and velocity (1/256 px a frame: `eb_frac`, `eb_vy`,
 `eb_vx` signed, at `EB_FY`.. from its record; fractions 80h at the start;
@@ -653,7 +653,7 @@ the staged test below. Then the enemies' part, hits on,
   hits a colour of the reddening list; the 90th kills it, `boss_alive` =
   the front's living ships at `boss_dies`), its rain (a breakpoint at
   `boss_fire.shoot`: line 24, one of its 64 columns, exactly every gap px
-(at 70%); a break sound start per hit;
+(at 72%); a break sound start per hit;
   5 in flight at most, 4 or 5 once going; the enemy bullet model takes
   them), its booms' frames, the one empty frame, "BONUS ddd POINTS" (its first half on its
   first frame) every frame of its 2 s,
@@ -687,7 +687,7 @@ the staged test below. Then the enemies' part, hits on,
   again (its clock from `eb_tick`; with all 5 slots taken, none), a
   breakpoint at `boss3_fire.shoot`: line 24, one of its columns,
   fractions 80h, each bullet's target the front's middle as it fires
-  (some volleys' targets moving), its velocity within 3/256 px a frame of 70% of
+  (some volleys' targets moving), its velocity within 3/256 px a frame of 72% of
   230 px/s towards the target point and passing it within 1.5 px; the
   enemy bullet model moves aimed bullets by their own velocities
   (`b3_on` as `eb_move` ran; their fractions too; `eb_set` writes zero
