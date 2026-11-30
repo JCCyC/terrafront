@@ -282,6 +282,7 @@ proc frame {} {
 	if {$::ebon} { try eb_frame }
 	if {[info exists ::lv_on]} { try lv_frame }
 	if {$::cs_on} { try cs_frame }
+	if {$::lp_on} { try lp_frame }
 	if {$::nocheck && $::ebon} { try check_bitmap }
 	if {!$::nocheck} {
 		try vis_frame
@@ -398,7 +399,7 @@ proc plan {} {
 # the text gone (the row as before), the volley one frame's step on, the
 # sound one table entry on and heard again
 proc pause_snap {} {
-	list [m volleys 0] [m volleys 1] [m ship_x] [star_list] [w16 form_x] [w16 form_tick] [w16 sfx_ptr] [en_sts]
+	list [m volleys 0] [m volleys 1] [m ship_x] [star_list] [w16 form_x] [w16 form_ptr] [w16 sfx_ptr] [en_sts]
 }
 proc plan_pause {a} {
 	at $a { down 0x01 }
@@ -1574,24 +1575,61 @@ cart_bp $sym(main_loop) {} {
 # starting with its top on line 46 (its highest 18 lines under line 8, the
 # playfield's first); a loop at constant speed of four legs {dx dy}
 # a cycle (FORM_TICKS / FORM_TICK_RATE s, path.py's CYCLE_SECS), 25 px east
-# a cycle; x mod 272 (256 + a pair), a pair
+# a cycle; the waves take the loops of FLOOPS in turn (wave w, from 0:
+# FLOOPS[w mod 5]; the user's spec), each at the same speed (FORM_TICKS_n
+# entries a cycle), also 25 px east a cycle (the second going west of its
+# start); x mod 272 (256 + a pair), a pair
 # at 256..271 is at -16..-1 on screen (early clock)
 set FPAIRS {{20 0} {55 8} {0 20} {35 28}}
 set FLEGS {{35 -20} {60 20} {-35 20} {-35 -20}}
+set FLOOPS [list $FLEGS {{60 -20} {-45 20} {-45 20} {55 -20}} \
+	{{0 -20} {12 0} {0 40} {13 0} {0 -20}} {{0 -20} {25 40} {25 0} {-25 -20}} {{60 0} {-45 0} {50 0} {-40 0}}]
 set FX0 25 ; set FY0 46 ; set FWRAP 272
+# The wave's loop: its number, legs and entries a cycle
+proc form_loop {} { expr {[m form_enemy] % 5} }
+proc form_legs {} { lindex $::FLOOPS [form_loop] }
+proc form_T {} { return $::sym(FORM_TICKS_[form_loop]) }
+# The wave's loop not at its start (form_start): why, or ""
+proc loop_start_bad {} {
+	set l [form_loop] ; set b $::sym(FORM_BIAS_$l) ; set t $::sym(FORM_LOOP_$l)
+	set fx [expr {($::FX0 - $b + $::FWRAP) % $::FWRAP}]
+	set got [list [w16 form_x] [w16 form_path] [w16 form_ptr] [m form_dx] [m form_dy] [m form_acc]]
+	set want [list $fx $t [expr {$t + 1}] $b 0 0]
+	if {$got ne $want || [debug read memory $t] != $b} { return "loop $l: form_x path ptr dx dy acc $got, want $want" }
+	return ""
+}
+# The loop from RAM (form_x + form_dx, FY0 + form_dy) every frame of the
+# wave-skipping part's waves (from ::lp0, the frame each began, till its
+# end), against form_at: ::lp_laps by loop, the frames past a cycle
+set lp_on 0 ; set lp_bad 0 ; set lp_first "" ; set lp_frames 0 ; set lp_err 0 ; set lp_wave -1 ; set lp0 0
+array set lp_laps {0 0 1 0 2 0 3 0 4 0}
+proc lp_frame {} {
+	if {[m wave_n] != $::lp_wave || [m boss_st]} return
+	set k [expr {$::n - $::lp0}]
+	lassign [form_at $k] wx wy
+	set dy [m form_dy] ; if {$dy > 127} { incr dy -256 }
+	set x [expr {([w16 form_x] + [m form_dx]) % $::FWRAP}] ; set y [expr {$::FY0 + $dy}]
+	set e [expr {abs([wdiff $x $wx])}]
+	if {abs($y - $wy) > $e} { set e [expr {abs($y - $wy)}] }
+	if {$e > $::lp_err} { set ::lp_err $e }
+	if {$e > 1} { if {!$::lp_bad} { set ::lp_first "frame $::n, wave $::lp_wave, loop [form_loop], $k frames in: ($x, $y), want ($wx, $wy)" } ; incr ::lp_bad }
+	if {[form_ticks $k] >= [form_T]} { incr ::lp_laps([form_loop]) }
+	incr ::lp_frames
+}
 # Path entries stepped after k frames (Bresenham: whole entries a frame)
 proc form_ticks {k} { expr {$k * $::sym(FORM_TICK_RATE) / $::F} }
 proc form_at {k} {
 	# the formation's top left after k frames: {x (mod FWRAP) y}
-	set T $::sym(FORM_TICKS)
+	set T [form_T]
+	set legs [form_legs]
 	set tk [form_ticks $k]
 	set cyc [expr {$tk / $T}]
 	set s [expr {double($tk % $T) / $T}]
 	set tot 0.0
-	foreach l $::FLEGS { set tot [expr {$tot + hypot([lindex $l 0], [lindex $l 1])}] }
+	foreach l $legs { set tot [expr {$tot + hypot([lindex $l 0], [lindex $l 1])}] }
 	set s [expr {$s * $tot}]
 	set x 0.0 ; set y 0.0
-	foreach l $::FLEGS {
+	foreach l $legs {
 		lassign $l dx dy
 		set len [expr {hypot($dx, $dy)}]
 		if {$s <= $len} { set x [expr {$x + $dx*$s/$len}] ; set y [expr {$y + $dy*$s/$len}] ; break }
@@ -1650,7 +1688,7 @@ proc form_frame {} {
 	set tk [form_ticks $k]
 	if {[llength $intact] < 4} { incr ::form_frames ; return }   ;# (the laps: with all four)
 	dict set ::form_hist $tk [list $x0 $y0]
-	set tp [expr {$tk - $::sym(FORM_TICKS)}]
+	set tp [expr {$tk - [form_T]}]
 	if {[dict exists $::form_hist $tp]} {
 		lassign [dict get $::form_hist $tp] px py
 		incr ::form_laps
@@ -1886,7 +1924,9 @@ proc enemy_model {cur vols} {
 		}
 		set bad [form_pattern_bad]
 		if {[llength $bad]} { wave_bad "wave $::waves: VRAM patterns wrong: $bad" }
-		if {[m form_tick] || [m form_tick 1] || [m form_acc] || [m form_x] != $::FX0 || [m form_x 1]} { wave_bad "wave $::waves: the loop not at its start" }
+		# the wave's loop at its start
+		set why [loop_start_bad]
+		if {$why ne ""} { wave_bad "wave $::waves: the loop not at its start ($why)" }
 		if {[m wave_n] != $::waves} { wave_bad "wave $::waves: wave_n [m wave_n]" }
 		set bad [lw_bad [lw_str $::waves]]
 		if {[llength $bad]} { wave_bad "wave $::waves: the top status row isn't \"[lw_str $::waves]\" (wrong: [lrange $bad 0 5])" }
@@ -2276,23 +2316,27 @@ proc enemy_end {} {
 # a frame's work begins the next wave (not one frame sooner); 19 of them
 # (waves 2..20: both lists wrap). The frame before each begins, the test
 # puts 3 enemy bullets in flight (the model: gone the frame after).
+# Waves 3..5 (the loops 2..4's first) fly 2.5 s first (::lp_hold), more
+# than a cycle of any loop, for lp_frame's laps.
 proc wave_step {} {
+	set h [expr {$::waves >= 2 && $::waves <= 4 ? 5*$::F/2 : 0}]
+	set ::lp_hold $h
 	# wave 4's bonus ship: a shot sounding as it comes (the beep wins)
-	if {$::waves == 3} { down 0x01 ; at [expr {$::n + 2}] { up 0x01 } }
-	at [expr {$::n + 1}] {
+	if {$::waves == 3} { at [expr {$::n + $h}] { down 0x01 ; at [expr {$::n + 2}] { up 0x01 } } }
+	at [expr {$::n + 1 + $h}] {
 		for {set i 0} {$i < 8} {incr i} { debug write memory [expr {$::sym(enemies) + $i*$::sym(EN) + $::sym(EN.ST)}] 5 }
 	}
-	at [expr {$::n + 1 + $::wdelay}] {
+	at [expr {$::n + 1 + $h + $::wdelay}] {
 		eb_set [eb_some 3]     ;# (in flight as the next wave, or the boss, begins: they must go)
 		if {[m form_enemy] != ($::waves % 10) || [m wave_wait] != 1} { wave_bad "wave [expr {$::waves + 1}]: began before its wait was over (enemy [m form_enemy], wave_wait [m wave_wait])" }
 	}
 	# after waves 5 and 10 of a level, the boss (boss_frame: the next wave
 	# once it's over)
 	if {$::waves % 10 == 4 || $::waves % 10 == 9} {
-		at [expr {$::n + 2 + $::wdelay}] {
+		at [expr {$::n + 2 + $h + $::wdelay}] {
 			if {[m boss_st] != 1 || [m form_enemy] != $::waves % 10} { wave_bad "wave [expr {$::waves + 1}]'s end: no boss (boss_st [m boss_st], enemy [m form_enemy])" ; wave_after }
 		}
-	} else { at [expr {$::n + 2 + $::wdelay}] wave_after }
+	} else { at [expr {$::n + 2 + $h + $::wdelay}] wave_after }
 }
 # A wave began this frame (its enemy, colour, patterns, level text; the next)
 proc wave_after {} {
@@ -2306,6 +2350,9 @@ proc wave_after {} {
 		wave_bad "wave $w: enemy [m form_enemy], colour [m form_color], states $sts, VRAM wrong: $bad (want enemy $we, colour [lindex $::COLS $wc])"
 	}
 	if {[m wave_n] != $w} { wave_bad "wave $w: wave_n [m wave_n]" }
+	set why [loop_start_bad]
+	if {$why ne ""} { wave_bad "wave $w: the loop not at its start ($why)" }
+	set ::lp_on 1 ; set ::lp_wave [m wave_n] ; set ::lp0 $::n
 	set bad [lw_bad [lw_str $w]]
 	if {[llength $bad]} { wave_bad "wave $w: the top status row isn't \"[lw_str $w]\" (wrong: [lrange $bad 0 5])" }
 	lappend ::wseq "[m form_enemy]/[m form_color]"
@@ -2320,6 +2367,9 @@ proc wave_after {} {
 		# bonus_frame checks each against RAM)
 		set gotb [string map {+1 B full B} $got] ; set wantb [string map {+1 B full B} $want]
 		check {$gotb eq $wantb && [lsearch $got *:full] >= 0 && $::bonus_bad == 0 && $::b_awards >= 3 && $::b_vram == $::b_awards && [lsort -unique $::beepruns] eq $bf && [llength $::beepruns] == $::b_awards && $::beepshot > 0} "bonus ships: 2 waves in a row with no ship lost, a reserve ship more (none at RESERVE_MAX; a ship lost starts the count again), shown in the reserve that frame, the happy beep on channel A as the BONUS table every frame ($bf frames, [format %.2f [expr {double($bf)/$::F}]] s; $::beepshot of them over a shot) (waves 2..20 at wave_n:streak/lost/+1/full: $got; $::b_awards bonus ships, beeps $::beepruns; [expr {$::bonus_bad ? "first wrong: $::bonus_first" : "none wrong"}])"
+		set ::lp_on 0
+		set laps {} ; foreach l {0 1 2 3 4} { lappend laps "$l:$::lp_laps($l)" }
+		check {$::lp_bad == 0 && $::lp_frames > 0 && $::lp_laps(2) > 0 && $::lp_laps(3) > 0 && $::lp_laps(4) > 0} "waves 3..21: the waves take the 5 loops in turn (wave w: loop w mod 5), each from its start, every frame the loop from RAM = its legs' ($::lp_frames frames, off by $::lp_err px at most; frames past a first cycle by loop: $laps; [expr {$::lp_bad ? "first wrong: $::lp_first" : "none wrong"}])"
 		check {$::wave_bad == 0} "waves 3..21 (enemy/colour; the level and wave on the top status row: L1 W1 .. L1 W10, L2 W1 ..): $::wseq ([expr {$::wave_bad ? "first wrong: $::wave_first" : "none wrong"}])"
 		boss_end
 		at [expr {$::n + 3}] plan_eb_levels    ;# (after this wave's wipe of the test's bullets)
@@ -3518,7 +3568,7 @@ proc over_frame {} {
 proc over_plan_10 {} {
 	set N0 $::N0 ; set F $::F
 	set ::ox [m ship_x] ; set ::ostar [m stars $::sym(STAR)]   ;# (star 1: over_stage moves star 0)
-	set ::oform [list [m form_tick] [m form_tick 1] [m form_x]]
+	set ::oform [list [w16 form_ptr] [w16 form_x]]
 	set ::owant [expr {10*$F}]
 	set ::owhy "10 s; space and joystick 2's button A pressed one frame before 3 s and held past it ignored"
 	at [expr {$N0+$F}] {
@@ -3534,7 +3584,7 @@ proc over_plan_10 {} {
 	at [expr {$N0+2*$F}] {
 		up 0x80
 		check {[m ship_x] == $::ox && $::spawns == 0 && [llength [volley_live]] == 0 && ![m call_on] && [m front_mask] == 0 && [m reserves] == 0} "game over: right, fire and C do nothing (ship_x [m ship_x], $::spawns shots, call_on [m call_on], mask [m front_mask])"
-		check {[list [m form_tick] [m form_tick 1] [m form_x]] ne $::oform && [m stars $::sym(STAR)] != $::ostar} "game over: the game runs on (the formation and the stars move)"
+		check {[list [w16 form_ptr] [w16 form_x]] ne $::oform && [m stars $::sym(STAR)] != $::ostar} "game over: the game runs on (the formation and the stars move)"
 	}
 	at [expr {$N0+3*$F-2}] { down 0x01 ; joydown 2 0x10 }
 	at [expr {$N0+3*$F+5}] { up 0x01 ; joyup 2 }

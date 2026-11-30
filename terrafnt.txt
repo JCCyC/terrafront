@@ -1,4 +1,4 @@
-TERRA FRONT v. 1.0.5
+TERRA FRONT v. 1.0.7
 Hold the Front!
 
 (C) JCCyC 2026
@@ -40,7 +40,7 @@ On a real MSX with a disk drive, from Disk BASIC:
   TERRAFNT.BIN is the game as a BASIC binary file. Copy it to any disk
   (or SD card or hard disk, with Nextor) and type
         BLOAD"TERRAFNT.BIN",R
-  The disk version needs 32 KB of RAM.
+  The disk version needs 64 KB of RAM.
 
 On a real MSX, with a ROM launcher:
   SofaRun, EXECROM, ODO, LOADROM or the ROM loaders of flash cartridges
@@ -93,10 +93,10 @@ but can't move. A front can hold four ships, holes included. When the
 front is wiped out, the next reserve ship comes in by itself. With no
 reserve left, the game is over.
 
-Enemies: they come in waves, flying a loop in pairs. Hit a pair and it
-breaks up: its two enemies fly off alone, bouncing off the top and the
-bottom of the playfield. Shoot them down, or the front will have to
-dodge them. They shoot back, more and faster as the waves go by.
+Enemies: they come in waves, flying a loop in pairs (five different
+loops, the waves taking them in turn). Hit a pair and it breaks up: its
+two enemies fly off alone, bouncing off the top and the bottom of the
+playfield. Shoot them down, or the front will have to dodge them. They shoot back, more and faster as the waves go by.
 
 Levels: a level is 10 waves. After wave 5 of each level comes a boss
 that cruises along the top of the screen, takes many hits and rains

@@ -39,10 +39,12 @@
 ; from its start again after its last); a wave begins WAVE_DELAY_MS after
 ; the last one's every enemy is gone. Laid out as in images/formation-enemy-*-color-*.png (each pair
 ; one sprite: the enemy twice, side by side), flies a loop at a constant
-; speed: northeast across a 35 x 29 box, east-southeast across a 60 x 29
-; one, southwest and northwest across 35 x 29 ones, in path.py's
+; speed: northeast across a 35 x 20 box, east-southeast across a 60 x 20
+; one, southwest and northwest across 35 x 20 ones, in path.py's
 ; CYCLE_SECS (1.8 s), ending 25 px east of where it started (path.py: its
-; tunables and table). The loop is
+; tunables and table); the even waves (user's spec) fly path.py's LEGS_B,
+; (+60, -20) (-45, +20) (-45, +20) (+55, -20), at the same speed (so in
+; about 2.15 s), also 25 px east a cycle, on the same lines. The loop is
 ; centred between the top status area and the front's sprite lines. Past the right
 ; edge, it comes back in from the left (x mod 256 + 16, a pair's width).
 ; Every other frame the whole SAT is in reverse order: where a line has more
@@ -150,11 +152,18 @@
 ; out as the ROM's, clear of BASIC's stack (about DB80h, which the game
 ; keeps: BIN_STACK_ROOM below it) and the disk ROM's work area (from
 ; HIMEM, about DE00h), whose interrupt hook the BIN keeps calling for a
-; while (it turns the drive motor off).
+; while (it turns the drive motor off). The BIN's code ends under RAM_BASE;
+; past it, some data (the page 1 part, PAGE1_BASE.., assembled there) is
+; BLOADed after the code (up to BIN_STACK_ROOM at most), and init, first,
+; switches page 1 to the RAM page 2 is in (page1_ram: so the disk version
+; needs 64 KB) and copies it there, before the RAM is used. Disk calls
+; (bdos) switch page 1 back to that RAM after (an abort leaves the disk
+; ROM there).
                 ifdef BIN
 CODE_BASE       equ 8000h
 RAM_BASE        equ 0CF00h
 BIN_STACK_ROOM  equ 0DB00h-200h     ; the BIN's RAM must end below it
+PAGE1_BASE      equ 4000h
 ; The disk ROM's frame interrupt hook turns the drive motor off a few
 ; seconds after the BLOAD (Skyfighter measured 4 s on the Expert with an
 ; FS-FD1A, 3 s on the NMS 8250), but it costs 1.8k to 3.1k T-states a
@@ -171,7 +180,7 @@ RAM_BASE        equ 0E000h
 ; minor (bytes), patch (word, little-endian)
 VERSION_MAJOR   equ 1
 VERSION_MINOR   equ 0
-VERSION_PATCH   equ 5
+VERSION_PATCH   equ 7
 
 ; ---- Tunables --------------------------------------------------------------
 
@@ -440,8 +449,12 @@ EB_TICKS        equ EB_ROLL_MS*300/1000
         assert BULLET_SPEED*255+100*60 < 65536  ; eb_move's sums (a % up to 255)
 FORM_WRAP       equ 256+16      ; x is mod this: a pair off the right edge comes in from the left
         assert FORM_X0 < FORM_WRAP && FORM_ADVANCE < FORM_WRAP
-        assert FORM_WRAP-1+FORM_PATH_DX_MAX+FORM_W-16 < 2*FORM_WRAP    ; one wrap at most
-        assert FORM_TICKS*2 < 65536 && ENEMIES <= 16
+        assert ENEMIES <= 16 && FORM_LOOPS == 5
+; one wrap at most (pair_pos), every loop
+        assert FORM_WRAP-1+FORM_DX_MAX_0+FORM_W-16 < 2*FORM_WRAP && FORM_WRAP-1+FORM_DX_MAX_1+FORM_W-16 < 2*FORM_WRAP
+        assert FORM_WRAP-1+FORM_DX_MAX_2+FORM_W-16 < 2*FORM_WRAP && FORM_WRAP-1+FORM_DX_MAX_3+FORM_W-16 < 2*FORM_WRAP
+        assert FORM_WRAP-1+FORM_DX_MAX_4+FORM_W-16 < 2*FORM_WRAP
+        assert FORM_BIAS_0 < FORM_WRAP && FORM_BIAS_1 < FORM_WRAP && FORM_BIAS_2 < FORM_WRAP && FORM_BIAS_3 < FORM_WRAP && FORM_BIAS_4 < FORM_WRAP
 
 ; The boss: its art's box (BOSS_W x BOSS_H, all art) on the playfield's
 ; first lines, its left column BOSS_X_MIN..BOSS_X_MAX at BOSS_SPEED px/s;
@@ -936,9 +949,12 @@ egg_buf:        ds 33           ; ... a line of the egg or the license (0-termin
 blink_left:     ds 1            ; frames until the text shows or hides
 blink_shown:    ds 1            ; nonzero: the text shows
 ; The formation: its left column when this cycle started (0..FORM_WRAP-1),
-; plus FORM_PATH's offset at form_tick (0..FORM_TICKS-1)
+; plus the wave's loop's offset now (form_dx, form_dy)
 form_x:         ds 2
-form_tick:      ds 2
+form_path:      ds 2            ; the wave's loop: FORM_LOOP_n (form_enemy mod FORM_LOOPS) ...
+form_ptr:       ds 2            ; ... its next tick's step
+form_dx:        ds 1            ; ... the offset: dx (stored: FORM_BIAS_n more) ...
+form_dy:        ds 1            ; ... and dy (signed)
 form_acc:       ds 1            ; Bresenham remainder
 form_enemy:     ds 1            ; its enemy (0..ENEMIES-1) ...
 form_color:     ds 1            ; ... and colour (FORM_COLORS[form_cidx]), the wave's
@@ -983,7 +999,7 @@ hsc_buf         equ rot_rows+FCB_LEN
         output "terrafnt.bin"
         org CODE_BASE-7         ; BLOAD header: FEh, start, end, run
         db 0FEh
-        dw CODE_BASE, code_end-1, init
+        dw CODE_BASE, load_end-1, init
         else
         output "terrafnt.rom"
         endif
@@ -1009,6 +1025,13 @@ LICENSE_TEXT:
 init:
         ifndef BIN
         call enable_page2       ; (first: the code past 8000h is the cartridge's from now on)
+        else
+        call page1_ram          ; (first: the page 1 part is loaded in the RAM's place)
+        ei                      ; (ENASLT returns with interrupts disabled)
+        ld hl,page1_load
+        ld de,PAGE1_BASE
+        ld bc,page1_end-PAGE1_BASE
+        ldir
         endif
         ld a,BG_COLOR
         ld (FORCLR),a
@@ -1104,6 +1127,40 @@ enable_page2:
         ei                      ; (ENASLT returns with interrupts disabled)
         ret
         assert $ <= 8000h
+        else
+; The BIN: page 1 (Disk BASIC's ROM, or the disk ROM after a disk error's
+; abort) switched to the RAM page 2 is in (the BIN's own: page 1's RAM on a
+; 64 KB MSX): page 2's primary slot P from RSLREG; expanded (EXPTBL+P bit
+; 7), page 2's subslot from SLTTBL+P, so 80h | subslot*4 | P; else P.
+; Returns with interrupts disabled (ENASLT's); every register changed.
+page1_ram:
+        call RSLREG
+        rrca
+        rrca
+        rrca
+        rrca
+        and 3
+        ld c,a
+        ld b,0
+        ld hl,EXPTBL
+        add hl,bc
+        ld a,(hl)
+        and 80h
+        jr z,.single            ; (A = 0) not expanded
+        or c
+        ld c,a
+        inc hl                  ; SLTTBL + P
+        inc hl
+        inc hl
+        inc hl
+        ld a,(hl)
+        and 30h                 ; page 2's subslot
+        rrca
+        rrca
+.single:
+        or c
+        ld h,40h
+        jp ENASLT
         endif
 
 ; Game over's end: back to the title, the game's RAM as at power-on; first,
@@ -1176,8 +1233,7 @@ new_game:
         ld (front_w),a
         ld a,RESERVES
         ld (reserves),a
-        ld hl,FORM_X0
-        ld (form_x),hl
+        call form_start         ; (form_enemy 0: the first loop)
         call form_place         ; (the enemies start EN_FORM: RAM is cleared)
         assert EN_FORM == 0
         ld a,IN_FIRE|IN_CALL    ; armed only once released (read_input moves it to input_prev)
@@ -2568,8 +2624,49 @@ move_ship:
         ret
         assert SHIP_X_MAX+(SHIP_SPEED+49)/50 < 256
 
-; The formation one frame on along its loop: FORM_TICK_RATE path entries
-; a second; past the last, the next cycle starts FORM_ADVANCE px east
+; The formation at the start of the wave's loop: loop form_enemy mod
+; FORM_LOOPS (user's spec: the waves take them in turn), from its column
+; when its first cycle starts (its dx are stored FORM_BIAS_n more)
+form_start:
+        ld a,(form_enemy)
+.mod:   sub FORM_LOOPS
+        jr nc,.mod
+        add a,FORM_LOOPS
+        add a,a
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,FORM_LOOP_LIST
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld (form_x),de
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ld (form_path),hl
+        ld a,(hl)               ; tick 0's dx (dy 0)
+        inc hl
+        ld (form_ptr),hl
+        ld (form_dx),a
+        xor a
+        ld (form_dy),a
+        ld (form_acc),a
+        ret
+; Per loop: its first cycle's column, its table
+FORM_LOOP_LIST:
+        dw (FORM_X0-FORM_BIAS_0+FORM_WRAP)%FORM_WRAP, FORM_LOOP_0
+        dw (FORM_X0-FORM_BIAS_1+FORM_WRAP)%FORM_WRAP, FORM_LOOP_1
+        dw (FORM_X0-FORM_BIAS_2+FORM_WRAP)%FORM_WRAP, FORM_LOOP_2
+        dw (FORM_X0-FORM_BIAS_3+FORM_WRAP)%FORM_WRAP, FORM_LOOP_3
+        dw (FORM_X0-FORM_BIAS_4+FORM_WRAP)%FORM_WRAP, FORM_LOOP_4
+
+; The formation one frame on along its loop: FORM_TICK_RATE ticks a
+; second, each its table's step; past the last (LOOP_END), the next cycle
+; starts FORM_ADVANCE px east, the offset as at tick 0
 move_formation:
         ld a,(form_whole)
         ld b,a
@@ -2577,39 +2674,50 @@ move_formation:
         ld d,a
         ld hl,form_acc
         call bresenham
-        ld hl,(form_tick)
-        add a,l
-        ld l,a
-        jr nc,.nc
-        inc h
-.nc:    ld de,-FORM_TICKS
-        add hl,de
-        jr c,.lap               ; carry: form_tick + step >= FORM_TICKS
-        ld de,FORM_TICKS
-        add hl,de
-        ld (form_tick),hl
+        ld b,a                  ; (at least 1: FORM_TICK_RATE >= 60, asserted)
+        ld hl,(form_ptr)
+        ld de,(form_dx)         ; E = dx, D = dy
+.tick:  ld a,(hl)
+        inc hl
+        rra                     ; LOOP_DX_INC
+        jr nc,.r
+        inc e
+.r:     rra                     ; LOOP_DX_DEC
+        jr nc,.l
+        dec e
+.l:     rra                     ; LOOP_DY_INC
+        jr nc,.d
+        inc d
+.d:     rra                     ; LOOP_DY_DEC
+        jr nc,.u
+        dec d
+.u:     rra                     ; LOOP_END
+        call c,.lap
+        djnz .tick
+        ld (form_ptr),hl
+        ld (form_dx),de
         ret
-.lap:   ld (form_tick),hl
-        ld hl,(form_x)
+.lap:   ld hl,(form_x)
         ld de,FORM_ADVANCE-FORM_WRAP
         add hl,de
         jr c,.at                ; carry: form_x + FORM_ADVANCE >= FORM_WRAP
         ld de,FORM_WRAP
         add hl,de
 .at:    ld (form_x),hl
+        ld hl,(form_path)
+        ld e,(hl)               ; tick 0's dx, dy 0
+        ld d,0
+        inc hl
         ret
-        assert FORM_TICK_RATE/50 < FORM_TICKS
+        assert LOOP_DX_INC == 1 && LOOP_DX_DEC == 2 && LOOP_DY_INC == 4 && LOOP_DY_DEC == 8 && LOOP_END == 16
+        assert FORM_TICK_RATE >= 60 && form_dy == form_dx+1
 
 ; HL = pair C's left column (mod FORM_WRAP), A = its top line, where the
 ; loop has the formation now. Keeps C, IX.
 pair_pos:
-        ld hl,(form_tick)
-        add hl,hl
-        ld de,FORM_PATH
-        add hl,de
-        ld a,(hl)               ; the loop's dx
-        inc hl
-        ld b,(hl)               ; ... and dy (signed)
+        ld hl,(form_dx)
+        ld a,l                  ; the loop's dx
+        ld b,h                  ; ... and dy (signed)
         ld hl,(form_x)
         add a,l
         ld l,a
@@ -4705,12 +4813,7 @@ next_wave:
         ldir
         call load_formation     ; (their colour too)
         call level_text
-        ld hl,FORM_X0
-        ld (form_x),hl
-        ld hl,0
-        ld (form_tick),hl
-        xor a
-        ld (form_acc),a
+        call form_start
         jp form_place
         assert EN_FORM == 0
 
@@ -7945,9 +8048,14 @@ bdos:
 .back:  di
         im 2
         push af
+        push bc
+        push de
         push hl
+        call page1_ram          ; (as the call left it; after an abort, the disk ROM's there)
         call hook_arm
         pop hl
+        pop de
+        pop bc
         pop af
         ei
         pop iy
@@ -8195,10 +8303,21 @@ ROW_MASKS:      db 1, 3, 7, 6, 4    ; eb_masks: another bullet's top E-2..E+2: t
         include "build/path.inc"
         include "build/title.inc"
         include "build/font.inc"
+        ifndef BIN
+        include "build/loops.inc"
+        endif
 
 code_end:
         ifdef BIN
         assert $ <= RAM_BASE
+; The page 1 part (init copies it to PAGE1_BASE), loaded after the code
+page1_load:
+        disp PAGE1_BASE
+        include "build/loops.inc"
+page1_end:
+        ent
+load_end:
+        assert load_end <= BIN_STACK_ROOM && page1_end <= 8000h
         else
         assert $ <= 0C000h
         ds 0C000h-$,0FFh        ; a 32 KB ROM

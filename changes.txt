@@ -1,5 +1,17 @@
 TERRA FRONT - CHANGES
 
+Version 1.0.7
+
+- Even more variety in the waves: the waves now take five different
+  loops in turn (waves 1 and 6 of each level fly the first, waves 2
+  and 7 the second, and so on), all at the same speed.
+
+Version 1.0.6
+
+- More variety in the waves: every other wave (waves 2, 4, 6, 8 and 10
+  of each level) flies a different loop, at the same speed.
+- The disk version now needs 64 KB of RAM (it was 32 KB).
+
 Version 1.0.5
 
 - The boss that fires aimed bursts waits less between them: 0.6 s

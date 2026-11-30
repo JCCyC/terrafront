@@ -61,3 +61,17 @@ included): the BIN's code now ends at C993h, about 1.4 KB under CF00h.
 
 **Decision:** the user's (2026-11-24): extend when a step needs it; no
 need to squeeze code to stay in the limits.
+
+Extended 2026-11-30 (the even waves' loop, 1.0.6: its 1292-byte table
+put the BIN 10 bytes over): the BIN now copies a page 1 part (the loops'
+tables, 2372 bytes) to page 1's RAM at init (so it needs 64 KB). Its
+code ends at C602h (the limit still CF00h); the page 1 part is loaded
+right after it, the whole load ending at CF46h of `BIN_STACK_ROOM`
+(D900h): about 2.4 KB left for code and page 1 data together. More data
+can move to page 1 (not what the ISR or the disk code use: the disk ROM
+takes page 1 meanwhile). Past that, a second file loaded into page 1.
+
+Five loops (1.0.7): their tables are now a byte a tick, a step from the
+tick before (2 bytes a tick before): all five take 2435 bytes, about
+what the two took. The BIN's code ends at C628h, the whole load at
+CFABh: still about 2.4 KB left.

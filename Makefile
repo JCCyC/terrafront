@@ -5,7 +5,7 @@ DSK     := terrafnt.dsk
 BLANKDSK := blank720k.dsk
 # Python scripts run in the workspace's venv (../.venv, with Pillow)
 PYTHON  := ../.venv/bin/python
-INCS    := build/sprites.inc build/sfx.inc build/path.inc build/title.inc build/font.inc
+INCS    := build/sprites.inc build/sfx.inc build/path.inc build/loops.inc build/title.inc build/font.inc
 
 # Version from main.asm, for the zip name
 VER_PART = $(shell awk '$$1 == "VERSION_$(1)" && $$2 == "equ" { print $$3 }' main.asm)
@@ -56,6 +56,10 @@ build/sfx.inc: sfx.py
 build/path.inc: path.py
 	@mkdir -p build
 	$(PYTHON) path.py > $@
+
+build/loops.inc: path.py
+	@mkdir -p build
+	$(PYTHON) path.py --loops > $@
 
 build/title.inc: title.py png2spr.py images/title.png
 	@mkdir -p build

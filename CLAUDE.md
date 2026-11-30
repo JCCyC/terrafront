@@ -11,7 +11,13 @@ Palavrale's way). RAM at E000h (variables up to `RES_PICS`, +500h;
 space"). Also a disk version, as
 Skyfighter's: `terrafnt.bin` (`sjasmplus -DBIN`:
 the same code at 8000h, BLOADed from Disk BASIC, RAM at CF00h laid out
-as the ROM's, `CODE_BASE` / `RAM_BASE`; its `isr` also calls H.TIMI,
+as the ROM's, `CODE_BASE` / `RAM_BASE`; past the code, under `disp
+PAGE1_BASE` (4000h), its page 1 part (now `build/loops.inc`), BLOADed
+after the code (`page1_load`..`load_end`, at most `BIN_STACK_ROOM`), which
+`init`, first, copies to page 1 once `page1_ram` has switched page 1 to
+the RAM page 2 is in (so the disk version needs 64 KB; `bdos` calls it
+after every disk call, an abort included: the disk ROM may be left
+there); its `isr` also calls H.TIMI,
 `disk_timer`, for the first `DISK_HOOK_SECS` (10), so the disk ROM turns
 the drive motor off) on `terrafnt.dsk` (`blank720k.dsk`, copied from
 Skyfighter, plus `autoexec.bas`, which BLOADs it).
@@ -430,7 +436,23 @@ as in `images/formation-enemy-0-color-12.png` and starting at its column
 east-southeast across 60×20, southwest and northwest across 35×20, in
 1.8 s (`CYCLE_SECS` in `path.py`, the user's choice), 25 px east a cycle
 (first 70×58 etc. in 1 s, then halved, then slowed to 1.8 s, then
-20 tall, the widths and 1.8 s kept). At its highest the formation's top
+20 tall, the widths and 1.8 s kept). The waves take five loops in turn
+(user's spec; `LOOPS` in `path.py`, loop `form_enemy` mod 5: waves 1 and
+6 of a level loop 0, the one above; 2 and 7 loop 1, (+60, −20), (−45,
++20), (−45, +20), (+55, −20); 3 and 8 loop 2, (0, −20), (+12, 0), (0,
++40), (+13, 0), (0, −20); 4 and 9 loop 3, (0, −20), (+25, +40), (+25,
+0), (−25, −20); 5 and 10 loop 4, (+60, 0), (−45, 0), (+50, 0), (−40,
+0)), each 25 px east a cycle within loop 0's lines, at the same 102 px/s
+(user's choice: cycles of 1.8, 2.15, 1.03, 1.21, 1.91 s, `FORM_TICKS_n`
+entries); loop 1 goes 30 px west of its start, so its dx are stored
+`FORM_BIAS_1` (30) more and its cycle's column starts 30 px west (267,
+i.e. −5). Each loop's table (`FORM_LOOP_n`) is its tick 0's stored dx,
+then a byte a tick, the step from the tick before (`LOOP_DX_INC`..
+`LOOP_DY_DEC`: at most 1 px each way at 300 ticks a second), then
+`LOOP_END` (the next cycle's tick 0, 25 px east); `move_formation` adds
+each tick's step to `form_dx`, `form_dy`, which `pair_pos` reads;
+`form_start` (a new game, each wave) sets `form_x`, `form_path`,
+`form_ptr`, `form_dx`, `form_dy` from `FORM_LOOP_LIST`. At its highest the formation's top
 (the top pair's sprites' first line, whatever the enemy's art) is 18 lines
 under line 8 (`FORM_TOP_GAP`, line 26): the cycle starts with it on
 line 46 (`FORM_Y0`). x is mod 272: a pair past the right edge comes
@@ -559,9 +581,11 @@ there, and remove an entry when it's fixed.
   reserve ship's rows, colour, art width; the enemies' pair patterns and
   art rows; the formation's pair offsets, from its picture; the boss's four
   patterns and its 3 x 4 boom patterns, 8 ship booms side by side) and `path.py` (→
-  `build/path.inc`: the formation loop's tunables and its table, 300
-  entries per second of cycle, stepped by Bresenham on frames; only
-  `CYCLE_SECS` sets the timing; the free enemies' velocity tables) and `sfx.py` (→ `build/sfx.inc`: the shot, death and break
+  `build/path.inc`: the formation loops' tunables, stepped by Bresenham
+  on frames at 300 entries a second; only `CYCLE_SECS` sets the timing;
+  the free enemies' velocity tables; `path.py --loops` → `build/loops.inc`:
+  the five loops' tables, `FORM_LOOP_0..4`, in the BIN's
+  page 1 part) and `sfx.py` (→ `build/sfx.inc`: the shot, death and break
   sound tables and the bonus beep's; the death one is Skyfighter's `BOOM_SHIP`, the break one its
   `BOOM_ROCK`, byte for byte) and
   `font.py` (→ `build/font.inc`: `FONT`, 6 bytes a glyph; `font.py --raw`
@@ -632,7 +656,7 @@ the staged test below. Then the enemies' part, hits on,
   as enemies touching the front and enemy bullets kill ships; reserves
   kept at 2 or more); the second wave must begin
   exactly 0.7 s later, all gone till then (enemy 1, colour 3, its patterns in VRAM, the loop from its
-  start; the per-frame models follow it for 2 s); then staged collisions
+  start, loop 1: `FLOOPS`; the per-frame models follow it for 2 s); then staged collisions
   (written in RAM, the formation's check skipping the 2 frames whose SAT
   predates the writes: a four-ship front at column 100, enemies flying
   straight down placed by the test's own pixel model so that after their
@@ -642,7 +666,10 @@ the staged test below. Then the enemies' part, hits on,
   2 lines short of lines 8 and 183, flying straight at them, away from
   the front: a bounce at each, as modelled); then, with the
   per-frame models off, the test makes every enemy gone in RAM 19 times
-  and checks waves 3..21 (the bonus ships too: 2 reserves written first,
+  and checks waves 3..21 (each wave's loop at its start, `form_enemy` mod
+  5, and every frame the loop from RAM, `form_x` + `form_dx` and
+  `form_dy`, against its legs, `lp_frame`; waves 3..5, loops 2..4's
+  first, fly 2.5 s first, past a cycle; the bonus ships too: 2 reserves written first,
   wave 2 lost ships, a shot fired a frame before wave 4 ends, `tkill 1` kills
   a ship in wave 10: bonuses at the ends of waves 4, 6, 8 and 12, none at 5
   in reserve, the beep every frame as its table; both lists wrap; the top status row's level
