@@ -1,5 +1,10 @@
 TERRA FRONT - CHANGES
 
+Version 1.0.2
+
+- The boss that fires aimed bursts now aims each bullet at where the
+  front is as that bullet is fired, not only the first one of a burst.
+
 Version 1.0.1
 
 - The enemies' bullets are slower (from 72% of your bullets' speed in

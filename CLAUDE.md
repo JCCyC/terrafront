@@ -382,10 +382,11 @@ blank (`b2_erase`).
 **Boss3** (user's spec; `b3_on`, `boss_kind` 0): Boss1's art, cruise,
 hits, colours, death, booms and bonus, its bullets aimed (`boss3_fire`
 from `boss_fire`): its clock in 1/300 s (`b3_clock`, `eb_tick`): 0.8 s
-(`B3_WAIT_MS`) with none, then the front's middle now (`ship_x` +
-`front_w`/2, `b3_tx`) the target and 5 (`B3_SHOTS`) bullets 1/6 s apart
+(`B3_WAIT_MS`) with none, then 5 (`B3_SHOTS`) bullets 1/6 s apart
 (`B3_RATE`, `b3_left`), each from a random one of its 64 columns, top on
-line 24, in the first free slot (none free: none), straight at the point
+line 24, in the first free slot (none free: none), each aimed (user's
+spec) at the front's middle as it fires (`ship_x` + `front_w`/2,
+`b3_tx`), straight at the point
 where its middle line (top + 1) is on the front's art's middle line
 (`B3_AIM_Y`, 175; `B3_DY` 150 lines down), at 70% of 230 px/s along its
 way (`B3_EB_PCT`); then again (0.8 s after the fifth). Each aimed bullet
@@ -685,8 +686,8 @@ the staged test below. Then the enemies' part, hits on,
   every frame: a bullet exactly at 0.8 s (`B3_WAIT_MS`), then every 1/6 s for 5, 0.8 s on
   again (its clock from `eb_tick`; with all 5 slots taken, none), a
   breakpoint at `boss3_fire.shoot`: line 24, one of its columns,
-  fractions 80h, the volley's target the front's middle at its first
-  bullet and kept, its velocity within 3/256 px a frame of 70% of
+  fractions 80h, each bullet's target the front's middle as it fires
+  (some volleys' targets moving), its velocity within 3/256 px a frame of 70% of
   230 px/s towards the target point and passing it within 1.5 px; the
   enemy bullet model moves aimed bullets by their own velocities
   (`b3_on` as `eb_move` ran; their fractions too; `eb_set` writes zero

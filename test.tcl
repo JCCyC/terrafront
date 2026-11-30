@@ -2399,11 +2399,10 @@ cart_bp $sym(boss_fire.shoot) {} {
 }
 # Boss3's bullet fired (HL = its slot, its aim set): under its art, from
 # one of its columns, its fractions a half; its target the front's middle
-# (ship_x + front_w / 2) at its volley's first bullet, kept for the other
-# four; its velocity (1/256 px a frame) towards the target's point (its
+# (ship_x + front_w / 2) as it fires, every bullet; its velocity (1/256 px a frame) towards the target's point (its
 # middle line on the front's art's middle, line 175) at 70% of 230 px/s
 cart_bp $sym(boss3_fire.shoot) {} { try b3_shoot }
-set b3_shots 0 ; set b3_dxmax 0 ; set b3_errmax 0 ; set b3_tx -1 ; set b3_vols 0
+set b3_shots 0 ; set b3_dxmax 0 ; set b3_errmax 0 ; set b3_vols 0 ; set b3_moved 0 ; set b3_tx -1
 proc b3_shoot {} {
 	if {!$::started} return
 	set hl [reg HL]
@@ -2412,11 +2411,9 @@ proc b3_shoot {} {
 	set o [expr {$x - [m boss_x]}]
 	if {$y != 24 || $o < 0 || $o > 63 || $fy != 128 || $fx != 128} { bbad "a Boss3 bullet at $y $x, fractions $fy $fx (boss at [m boss_x])" }
 	set tx [m b3_tx]
-	if {[m b3_left] == 4} {
-		incr ::b3_vols
-		set want [expr {[m ship_x] + [m front_w]/2}]
-		if {$tx != $want} { bbad "a Boss3 volley aimed at column $tx, the front's middle $want (ship_x [m ship_x], front_w [m front_w])" }
-	} elseif {$tx != $::b3_tx} { bbad "a Boss3 volley's target moved: $::b3_tx -> $tx" }
+	if {[m b3_left] == 4} { incr ::b3_vols } elseif {$tx != $::b3_tx} { incr ::b3_moved }
+	set want [expr {[m ship_x] + [m front_w]/2}]
+	if {$tx != $want} { bbad "a Boss3 bullet aimed at column $tx, the front's middle $want (ship_x [m ship_x], front_w [m front_w])" }
 	set ::b3_tx $tx
 	set F $::F ; set D [expr {$::sym(B3_AIM_Y) - 25}]
 	set dx [expr {$tx - $x}] ; set L [expr {hypot($dx, $D)}] ; set V [expr {230.0*70/100*256/$F}]
@@ -2659,7 +2656,7 @@ proc boss_end {} {
 	lassign $::b1 runs want hits shots mn mx txt drop sc
 	set nb [llength $::boffs]
 	check {$hits == 90 && $sc == 250 && [llength $offs] >= ($nb/2 < 32 ? $nb/2 : 32) && [lindex $offs 0] >= 0 && [lindex $offs end] <= 63} "boss 1, fought through by a 4-ship front: 90 hits ([expr {$hits}]), states $runs (want $want), $shots bullets ($mn..$mx in flight); the Boss1 and Boss3 bullets from [llength $offs] of its 64 columns ($nb fired), the bonus text $txt frames, the score 0 + 250 = $sc, $drop frames dropped"
-	check {[lsort $::b3_seq] eq {0 1} && $::b3_vols >= 3 && $::b3_shots >= 5*$::b3_vols - 5 && $::b3_dxmax >= 100 && $::eb_aimed_n > 0} "Boss3 (bosses after waves 5 and 15: Boss[join [lmap k $::b3_seq {expr {$k ? 3 : 1}}] ", Boss"], in turn): Boss1's art and cruise; [expr {$::sym(B3_WAIT_TICKS)/300.0}] s with no bullet, then 5 bullets 1/6 s apart from its columns, all aimed at the front's middle as the first one fired, at 70% of 230 px/s, by their own velocities every frame (the enemy bullet model): $::b3_vols volleys, $::b3_shots bullets ($::b3_full not fired with no free slot), |dx| up to $::b3_dxmax px, each passing the target within [format %.2f $::b3_errmax] px; $::eb_side gone off the screen's side"
+	check {[lsort $::b3_seq] eq {0 1} && $::b3_vols >= 3 && $::b3_shots >= 5*$::b3_vols - 5 && $::b3_dxmax >= 100 && $::b3_moved > 0 && $::eb_aimed_n > 0} "Boss3 (bosses after waves 5 and 15: Boss[join [lmap k $::b3_seq {expr {$k ? 3 : 1}}] ", Boss"], in turn): Boss1's art and cruise; [expr {$::sym(B3_WAIT_TICKS)/300.0}] s with no bullet, then 5 bullets 1/6 s apart from its columns, each aimed at the front's middle as it fired ($::b3_moved aimed elsewhere than the one before), at 70% of 230 px/s, by their own velocities every frame (the enemy bullet model): $::b3_vols volleys, $::b3_shots bullets ($::b3_full not fired with no free slot), |dx| up to $::b3_dxmax px, each passing the target within [format %.2f $::b3_errmax] px; $::eb_side gone off the screen's side"
 	b2_end
 }
 

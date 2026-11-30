@@ -91,7 +91,7 @@
 ; Boss3 takes turns with it (a coin at a game's start picks the first):
 ; Boss1's art and cruise, its bullets aimed: B3_WAIT_MS with none, then
 ; B3_SHOTS 1/B3_RATE s apart, from random columns of its lower edge,
-; straight at where the front's middle was as the first one fired.
+; each straight at where the front's middle is as it fires.
 ; After wave BOSS2_AFTER (10) of a level, Boss2 (images/boss2.png) instead:
 ; still, in the bitmap at the playfield's top, centred (no star or bullet
 ; drawn in its cells), over a line of B2_PAIRS pairs of a random enemy
@@ -171,7 +171,7 @@ RAM_BASE        equ 0E000h
 ; minor (bytes), patch (word, little-endian)
 VERSION_MAJOR   equ 1
 VERSION_MINOR   equ 0
-VERSION_PATCH   equ 1
+VERSION_PATCH   equ 2
 
 ; ---- Tunables --------------------------------------------------------------
 
@@ -373,11 +373,10 @@ B2_SPAWNS       equ 17          ; ... this many at most
 B2_DESC_MS      equ 500         ; ... coming down from just above the screen to its slot in this long (the line stops meanwhile)
 ;
 ; Boss3: Boss1 (its art, its cruise, its hits, colours, booms and bonus)
-; but its bullets aimed: B3_WAIT_MS with none, then it takes the front's
-; middle (its span's, on its art's middle line) as the target and fires
-; B3_SHOTS bullets, 1/B3_RATE s apart, each from a random column of its
-; lower edge straight at that point, at B3_EB_PCT % of BULLET_SPEED along
-; its way; then again. The bosses after wave 5 of each level are Boss1
+; but its bullets aimed: B3_WAIT_MS with none, then it fires B3_SHOTS
+; bullets, 1/B3_RATE s apart, each from a random column of its lower edge
+; straight at the front's middle as it fires (its span's, on its art's
+; middle line), at B3_EB_PCT % of BULLET_SPEED along its way; then again. The bosses after wave 5 of each level are Boss1
 ; and Boss3 in turn (a coin at a game's start picks the first), so a
 ; level's bosses go 1, 2, 3, 2, ... or 3, 2, 1, 2, ...
 B3_WAIT_MS      equ 800
@@ -842,7 +841,7 @@ b3_on:          ds 1            ; nonzero: the boss is Boss3 (from its start to 
 b3_next:        ds 1            ; nonzero: the next boss after wave 5 is Boss3 (a coin at the game's start; then in turn)
 b3_clock:       ds 2            ; 1/300 s to its next bullet
 b3_left:        ds 1            ; its volley's bullets still to fire (0: waiting for the next volley)
-b3_tx:          ds 1            ; its volley's target column (the front's middle)
+b3_tx:          ds 1            ; its bullet's target column (the front's middle as it fires)
 ; Boss2: in the bitmap while b2_shown (no star or bullet drawn in its cells:
 ; over_at); the pairs' line at b2_pos (0..b2_range, its left end 0)
 b2_shown:       ds 1
@@ -5009,11 +5008,11 @@ boss_fire:
         assert (BOSS_W & (BOSS_W-1)) == 0 && BOSS_X_MAX+BOSS_W <= 256
 
 ; Boss3 fighting (boss_fire): every B3_WAIT_TICKS + (B3_SHOTS - 1) *
-; B3_GAP_TICKS of its clock (1/300 s), a volley: at its first bullet the
-; front's middle now (ship_x + front_w / 2, on line B3_AIM_Y) its target;
-; its bullets B3_GAP_TICKS apart, each from a random column of the boss's
-; lower edge (top line BOSS_EB_Y) in the first free slot (none free: none)
-; and aimed at the target: its velocity B3_DIRS's {cos, sin} for |dx| at
+; B3_GAP_TICKS of its clock (1/300 s), a volley: its bullets B3_GAP_TICKS
+; apart, each from a random column of the boss's lower edge (top line
+; BOSS_EB_Y) in the first free slot (none free: none) and aimed at its
+; target, the front's middle as it fires (ship_x + front_w / 2, on line
+; B3_AIM_Y, b3_tx): its velocity B3_DIRS's {cos, sin} for |dx| at
 ; b3_speed (b3_vel), its fractions a half (the pixels' middles)
 boss3_fire:
         ld a,(eb_tick)
@@ -5026,17 +5025,17 @@ boss3_fire:
         jr c,.due
         ld (b3_clock),hl
         ret
-.due:   ld de,B3_GAP_TICKS      ; HL = the time past due (0 or less)
-        ld a,(b3_left)
-        or a
-        jr nz,.next
-        ld a,(front_w)          ; a volley: its target
-        srl a
+.due:   ld a,(front_w)          ; HL = the time past due (0 or less)
+        srl a                   ; this bullet's target: the front's middle now
         ld b,a
         ld a,(ship_x)
         add a,b
         ld (b3_tx),a
-        ld a,B3_SHOTS
+        ld de,B3_GAP_TICKS
+        ld a,(b3_left)
+        or a
+        jr nz,.next
+        ld a,B3_SHOTS           ; a volley
 .next:  dec a
         ld (b3_left),a
         jr nz,.gap
