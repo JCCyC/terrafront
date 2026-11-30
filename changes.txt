@@ -1,5 +1,10 @@
 TERRA FRONT - CHANGES
 
+Version 1.0.5
+
+- The boss that fires aimed bursts waits less between them: 0.6 s
+  (was 0.8 s).
+
 Version 1.0.4
 
 - The bosses' bullets get faster level by level: 72% of your bullets'

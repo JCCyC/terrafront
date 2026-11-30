@@ -2568,7 +2568,7 @@ proc boss_frame {} {
 		}
 		if {$mst == 2 && $::bdead_alive != [m boss_alive]} { bbad "the boss died with the front's living ships $::bdead_alive, boss_alive [m boss_alive]" }
 		# its rain: one every gap px the bullets moved, while it fights;
-		# Boss3's: B3_WAIT_MS (0.8 s) with none, 5 bullets 1/6 s apart, again (its clock
+		# Boss3's: B3_WAIT_MS (0.6 s) with none, 5 bullets 1/6 s apart, again (its clock
 		# in 1/300 s; none with no free slot)
 		set want 0
 		if {$mst == 1 && $::bk3} {

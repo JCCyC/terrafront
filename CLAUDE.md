@@ -385,7 +385,7 @@ line 24, a random one of its columns; rolls of 0..15 then). Its death
 blank (`b2_erase`).
 **Boss3** (user's spec; `b3_on`, `boss_kind` 0): Boss1's art, cruise,
 hits, colours, death, booms and bonus, its bullets aimed (`boss3_fire`
-from `boss_fire`): its clock in 1/300 s (`b3_clock`, `eb_tick`): 0.8 s
+from `boss_fire`): its clock in 1/300 s (`b3_clock`, `eb_tick`): 0.6 s
 (`B3_WAIT_MS`) with none, then 5 (`B3_SHOTS`) bullets 1/6 s apart
 (`B3_RATE`, `b3_left`), each from a random one of its 64 columns, top on
 line 24, in the first free slot (none free: none), each aimed (user's
@@ -393,7 +393,7 @@ spec) at the front's middle as it fires (`ship_x` + `front_w`/2,
 `b3_tx`), straight at the point
 where its middle line (top + 1) is on the front's art's middle line
 (`B3_AIM_Y`, 175; `B3_DY` 150 lines down), at the boss's % of 230 px/s
-along its way (`b3_speed`); then again (0.8 s after the fifth). Each aimed bullet
+along its way (`b3_speed`); then again (0.6 s after the fifth). Each aimed bullet
 has its own fractions and velocity (1/256 px a frame: `eb_frac`, `eb_vy`,
 `eb_vx` signed, at `EB_FY`.. from its record; fractions 80h at the start;
 `B3_DIRS`, a Lua-built table of {cos, sin} × 255 by |dx|, times
@@ -687,7 +687,7 @@ the staged test below. Then the enemies' part, hits on,
   turn (`b3_on` at each begin, `b3_next` the other; the coin's order
   logged); boss 3 and Boss3 are left alone 4 s first (fire held, the front steered
   to the right edge: its rain, and Boss3's aim from afar). Boss3's rain
-  every frame: a bullet exactly at 0.8 s (`B3_WAIT_MS`), then every 1/6 s for 5, 0.8 s on
+  every frame: a bullet exactly at 0.6 s (`B3_WAIT_MS`), then every 1/6 s for 5, 0.6 s on
   again (its clock from `eb_tick`; with all 5 slots taken, none), a
   breakpoint at `boss3_fire.shoot`: line 24, one of its columns,
   fractions 80h, each bullet's target the front's middle as it fires

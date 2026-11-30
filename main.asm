@@ -171,7 +171,7 @@ RAM_BASE        equ 0E000h
 ; minor (bytes), patch (word, little-endian)
 VERSION_MAJOR   equ 1
 VERSION_MINOR   equ 0
-VERSION_PATCH   equ 4
+VERSION_PATCH   equ 5
 
 ; ---- Tunables --------------------------------------------------------------
 
@@ -381,7 +381,7 @@ B2_DESC_MS      equ 500         ; ... coming down from just above the screen to 
 ; middle line), at the boss's % of BULLET_SPEED (BOSS_EB_SPEED_LIST) along its way; then again. The bosses after wave 5 of each level are Boss1
 ; and Boss3 in turn (a coin at a game's start picks the first), so a
 ; level's bosses go 1, 2, 3, 2, ... or 3, 2, 1, 2, ...
-B3_WAIT_MS      equ 800
+B3_WAIT_MS      equ 600
 B3_SHOTS        equ 5
 B3_RATE         equ 6
 ;
