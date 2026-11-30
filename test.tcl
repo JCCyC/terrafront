@@ -2381,8 +2381,15 @@ proc bstep_x {k} {
 	set d [expr {32*$k / $::F}] ; set p [expr {$d % 384}]
 	expr {$p <= 192 ? $p : 384 - $p}
 }
+# a boss's bullets' speed, % of 230 px/s, from the spec: the level's
+# (bosses after waves 5 and 10: 72, 15 and 20: 76, ... +4 a level, from
+# the 8th on 100)
+proc boss_pct {} {
+	set lv [expr {[m level] - 1}]
+	expr {72 + 4*($lv < 7 ? $lv : 7)}
+}
 proc bgap {} {
-	set pct $::sym(BOSS_EB_PCT)
+	set pct [boss_pct]
 	set smax [expr {(230*$pct + 100*$::F - 1) / (100*$::F)}]
 	expr {(158 + $smax - 1 + 4) / 5}
 }
@@ -2400,7 +2407,7 @@ cart_bp $sym(boss_fire.shoot) {} {
 # Boss3's bullet fired (HL = its slot, its aim set): under its art, from
 # one of its columns, its fractions a half; its target the front's middle
 # (ship_x + front_w / 2) as it fires, every bullet; its velocity (1/256 px a frame) towards the target's point (its
-# middle line on the front's art's middle, line 175) at B3_EB_PCT % of 230 px/s
+# middle line on the front's art's middle, line 175) at the level's boss % of 230 px/s (boss_pct)
 cart_bp $sym(boss3_fire.shoot) {} { try b3_shoot }
 set b3_shots 0 ; set b3_dxmax 0 ; set b3_errmax 0 ; set b3_vols 0 ; set b3_moved 0 ; set b3_tx -1
 proc b3_shoot {} {
@@ -2416,7 +2423,7 @@ proc b3_shoot {} {
 	if {$tx != $want} { bbad "a Boss3 bullet aimed at column $tx, the front's middle $want (ship_x [m ship_x], front_w [m front_w])" }
 	set ::b3_tx $tx
 	set F $::F ; set D [expr {$::sym(B3_AIM_Y) - 25}]
-	set dx [expr {$tx - $x}] ; set L [expr {hypot($dx, $D)}] ; set V [expr {230.0*$::sym(B3_EB_PCT)/100*256/$F}]
+	set dx [expr {$tx - $x}] ; set L [expr {hypot($dx, $D)}] ; set V [expr {230.0*[boss_pct]/100*256/$F}]
 	set wy [expr {$V*$D/$L}] ; set wx [expr {$V*$dx/$L}]
 	# where its middle line reaches the target's: there within 1.5 px
 	set t [expr {256.0*$D/$vy}] ; set land [expr {$x + $vx*$t/256}]
@@ -2652,11 +2659,11 @@ proc boss_hunt {} {
 proc boss_end {} {
 	set ::bwatch 0
 	set offs [lsort -integer -unique $::boffs]
-	check {$::bbad == 0 && $::bosses == 4} "bosses after waves 5, 10, 15 and 20 = the model every frame: its sprites (patterns, colour, place), 32 px/s between columns 0 and 192, its rain (one every gap px at $::sym(BOSS_EB_PCT)% of 230 px/s whatever the wave, 5 in flight at most, 4 or 5 once it's going), the hits (each bullet on its art: gone, the break sound (re)started ($::bbrk starts); every 10 the next colour of 5 7 3 2 10 11 9 8 13; 10 in 13: it dies), its booms, \"BONUS ddd POINTS\" for 2 s, its points by the front's share as it died, the next wave ($::bosses bosses: {boss ships points frames ok} $::bres; [expr {$::bbad ? "first wrong: $::bfirst" : "none wrong"}])"
+	check {$::bbad == 0 && $::bosses == 4} "bosses after waves 5, 10, 15 and 20 = the model every frame: its sprites (patterns, colour, place), 32 px/s between columns 0 and 192, its rain (one every gap px at the level's % of 230 px/s: 72 in level 1, 76 in level 2, 5 in flight at most, 4 or 5 once it's going), the hits (each bullet on its art: gone, the break sound (re)started ($::bbrk starts); every 10 the next colour of 5 7 3 2 10 11 9 8 13; 10 in 13: it dies), its booms, \"BONUS ddd POINTS\" for 2 s, its points by the front's share as it died, the next wave ($::bosses bosses: {boss ships points frames ok} $::bres; [expr {$::bbad ? "first wrong: $::bfirst" : "none wrong"}])"
 	lassign $::b1 runs want hits shots mn mx txt drop sc
 	set nb [llength $::boffs]
 	check {$hits == 90 && $sc == 250 && [llength $offs] >= ($nb/2 < 32 ? $nb/2 : 32) && [lindex $offs 0] >= 0 && [lindex $offs end] <= 63} "boss 1, fought through by a 4-ship front: 90 hits ([expr {$hits}]), states $runs (want $want), $shots bullets ($mn..$mx in flight); the Boss1 and Boss3 bullets from [llength $offs] of its 64 columns ($nb fired), the bonus text $txt frames, the score 0 + 250 = $sc, $drop frames dropped"
-	check {[lsort $::b3_seq] eq {0 1} && $::b3_vols >= 3 && $::b3_shots >= 5*$::b3_vols - 5 && $::b3_dxmax >= 100 && $::b3_moved > 0 && $::eb_aimed_n > 0} "Boss3 (bosses after waves 5 and 15: Boss[join [lmap k $::b3_seq {expr {$k ? 3 : 1}}] ", Boss"], in turn): Boss1's art and cruise; [expr {$::sym(B3_WAIT_TICKS)/300.0}] s with no bullet, then 5 bullets 1/6 s apart from its columns, each aimed at the front's middle as it fired ($::b3_moved aimed elsewhere than the one before), at $::sym(B3_EB_PCT)% of 230 px/s, by their own velocities every frame (the enemy bullet model): $::b3_vols volleys, $::b3_shots bullets ($::b3_full not fired with no free slot), |dx| up to $::b3_dxmax px, each passing the target within [format %.2f $::b3_errmax] px; $::eb_side gone off the screen's side"
+	check {[lsort $::b3_seq] eq {0 1} && $::b3_vols >= 3 && $::b3_shots >= 5*$::b3_vols - 5 && $::b3_dxmax >= 100 && $::b3_moved > 0 && $::eb_aimed_n > 0} "Boss3 (bosses after waves 5 and 15: Boss[join [lmap k $::b3_seq {expr {$k ? 3 : 1}}] ", Boss"], in turn): Boss1's art and cruise; [expr {$::sym(B3_WAIT_TICKS)/300.0}] s with no bullet, then 5 bullets 1/6 s apart from its columns, each aimed at the front's middle as it fired ($::b3_moved aimed elsewhere than the one before), at the level's % of 230 px/s (72, 76), by their own velocities every frame (the enemy bullet model): $::b3_vols volleys, $::b3_shots bullets ($::b3_full not fired with no free slot), |dx| up to $::b3_dxmax px, each passing the target within [format %.2f $::b3_errmax] px; $::eb_side gone off the screen's side"
 	b2_end
 }
 
@@ -2675,7 +2682,7 @@ proc boss_end {} {
 # the line still meanwhile, one at a time (not hit before its art is all
 # on screen, not shooting while it comes). Its pairs break up and fly as
 # a wave's; its hits and colours as the boss's; a bullet of the enemies'
-# (wave 1's: 72%, at most 3 in flight) may come from it, line 24, any of
+# (the level's boss %: 72 in level 1, at most 3 in flight) may come from it, line 24, any of
 # its columns. Its death: every enemy and bullet gone at once; then as the
 # boss. The test fights it as the boss, and makes free enemies gone once
 # their art passes line 120 (so they never reach the front, and spawns
@@ -2894,7 +2901,7 @@ proc b2_end {} {
 # art's last row is at least 8 lines above the front's art's first, if
 # fewer than the most are in flight.
 proc eb_spec {w} {
-	if {$w eq "boss"} { return [list $::sym(BOSS_EB_PCT) $::sym(EB_N)] }
+	if {[regexp {^boss(\d+)$} $w - pct]} { return [list $pct $::sym(EB_N)] }
 	set pct [expr {72 + 4*($w < 7 ? $w : 7)}]
 	set mx [expr {$w < 4 ? 3 : ($w < 8 ? 4 : 5)}]
 	list $pct $mx
@@ -3117,7 +3124,7 @@ proc eb_frame {} {
 	set ::eb_prev $cur
 	set ::eb_prev_aim [eb_aims]
 	set ::eb_aimed [m b3_on]    ;# (what eb_move sees next frame)
-	set ::eb_w [expr {[m boss_st] ? "boss" : [m wave_n]}]   ;# (what eb_speed sees next frame)
+	set ::eb_w [expr {[m boss_st] ? "boss[boss_pct]" : [m wave_n]}]   ;# (what eb_speed sees next frame)
 }
 # The test's own enemy bullets (slots in order; {Y X}, the rest none), the
 # ones drawn now taken off the bitmap first

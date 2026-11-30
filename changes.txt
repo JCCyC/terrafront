@@ -1,5 +1,11 @@
 TERRA FRONT - CHANGES
 
+Version 1.0.4
+
+- The bosses' bullets get faster level by level: 72% of your bullets'
+  speed in level 1's two bosses, 4% more in each level after, up to
+  100% from level 8 on.
+
 Version 1.0.3
 
 - The bosses' bullets are a little faster: as fast as the first wave's

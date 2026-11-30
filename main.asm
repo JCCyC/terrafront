@@ -80,8 +80,8 @@
 ; After waves 5 and 10 of a level (BOSS_AFTER_LIST), the boss
 ; (images/boss1.png, four sprites) instead of the next wave: it cruises left
 ; and right at the playfield's top at BOSS_SPEED px/s, bumping into its
-; edges (BOSS_MARGIN px from them), and rains bullets (the enemies', at BOSS_EB_PCT % of
-; BULLET_SPEED) from random columns of its lower edge at the rate that keeps
+; edges (BOSS_MARGIN px from them), and rains bullets (the enemies', at BOSS_EB_SPEED_LIST's % of
+; BULLET_SPEED, by the level) from random columns of its lower edge at the rate that keeps
 ; BOSS_EB_N in flight. It starts in FORM_COLOR_REDDENING's first colour and
 ; takes the next every BOSS_HITS hits (each with the break sound);
 ; BOSS_HITS in its last and it dies:
@@ -171,7 +171,7 @@ RAM_BASE        equ 0E000h
 ; minor (bytes), patch (word, little-endian)
 VERSION_MAJOR   equ 1
 VERSION_MINOR   equ 0
-VERSION_PATCH   equ 3
+VERSION_PATCH   equ 4
 
 ; ---- Tunables --------------------------------------------------------------
 
@@ -349,7 +349,9 @@ EB_N            equ 5           ; slots: EB_MAX_LIST's largest
 BOSS_MARGIN     equ 0           ; it cruises left and right at the playfield's top, turning this many px from either edge ...
 BOSS_SPEED      equ 32          ; ... at this many px/s
 BOSS_EB_N       equ 5           ; its bullets rain at the rate that keeps this many in flight ...
-BOSS_EB_PCT     equ 72          ; ... at this % of BULLET_SPEED (wave 1's, EB_SPEED_LIST's first, whatever the wave)
+; ... at these % of BULLET_SPEED, the bosses of level 1, 2, ... (after waves
+; 5 and 10, 15 and 20, ...); the last from then on (Boss3's aimed bullets too)
+        define BOSS_EB_SPEED_LIST 72, 76, 80, 84, 88, 92, 96, 100
 BOSS_HITS       equ 10          ; hits a colour: then the next of FORM_COLOR_REDDENING; past its last, it dies
 BOSS_PTS        equ 500         ; its death's bonus with a one-ship front (with more, SHARE_2..4 % of it) ...
 BONUS_TEXT_MS   equ 2000        ; ... shown this long in the screen's middle (OVER_ROW) after its boom; then the score, the next wave
@@ -376,13 +378,12 @@ B2_DESC_MS      equ 500         ; ... coming down from just above the screen to 
 ; but its bullets aimed: B3_WAIT_MS with none, then it fires B3_SHOTS
 ; bullets, 1/B3_RATE s apart, each from a random column of its lower edge
 ; straight at the front's middle as it fires (its span's, on its art's
-; middle line), at B3_EB_PCT % of BULLET_SPEED along its way; then again. The bosses after wave 5 of each level are Boss1
+; middle line), at the boss's % of BULLET_SPEED (BOSS_EB_SPEED_LIST) along its way; then again. The bosses after wave 5 of each level are Boss1
 ; and Boss3 in turn (a coin at a game's start picks the first), so a
 ; level's bosses go 1, 2, 3, 2, ... or 3, 2, 1, 2, ...
 B3_WAIT_MS      equ 800
 B3_SHOTS        equ 5
 B3_RATE         equ 6
-B3_EB_PCT       equ BOSS_EB_PCT
 ;
 ; A cheat for playtesting: key 1 (a press, in a game, not in game over nor
 ; during a boss) goes to the level's next boss: that frame its wave's
@@ -462,7 +463,6 @@ B3_AIM_Y        equ SHIP_TOP+(SHIP_ART_T+SHIP_ART_B)/2
 B3_DY           equ B3_AIM_Y-(BOSS_EB_Y+1)
         assert B3_WAIT_MS*300%1000 == 0 && 300%B3_RATE == 0 && B3_GAP_TICKS > 300/50 && B3_WAIT_TICKS > 300/50
         assert B3_SHOTS >= 1 && B3_SHOTS <= EB_N && B3_DY > 0
-        assert BULLET_SPEED*B3_EB_PCT*256/(100*50) < 1024     ; (under 4 px a frame: eb_aimed's Y can't wrap)
 ; Boss2: its art's box (BOSS_W x BOSS_H, as Boss1's) in the bitmap at
 ; (B2_X, B2_Y), whole cells; the pairs' line: their art's first line
 ; B2_LINE_TOP; a spawned pair's sprite starts B2_DESC_FROM lines above
@@ -744,7 +744,7 @@ list_frames:    ds 2            ; frames the high score list shows on the title'
 rep_delay:      ds 1            ; initials: frames a direction is held before it repeats ...
 rep_frames:     ds 1            ; ... and between repeats
 done_frames:    ds 1            ; ... the entry done: frames the list stays
-b3_speed:       ds 2            ; Boss3's bullets: their speed, 1/256 px a frame, x 256 / 255 (b3_vel)
+b3_speeds:      ds 2            ; B3_SPEEDS_60 or B3_SPEEDS_50
 RATES_SIZE      equ $-rates
 frames:         ds 1            ; +1 every frame interrupt
 entropy:        ds 2            ; the splash's key press and release times, mixed; never 0 once a key moved
@@ -836,6 +836,8 @@ boss_alive:     ds 1            ; the front's living ships as it died (its bonus
 boss_done:      ds 1            ; nonzero: the boss after this wave is over (next_wave.go: the next wave)
 boss_kind:      ds 1            ; 0: Boss1; nonzero: Boss2
 boss_art:       ds 2            ; its art for the hits: BOSS_PATTERN or BOSS2_PATTERN (boss_px)
+boss_pct:       ds 1            ; its bullets' speed, % of BULLET_SPEED (BOSS_EB_SPEED_LIST by the level; boss_begin)
+b3_speed:       ds 2            ; Boss3's bullets: their speed, 1/256 px a frame, x 256 / 255 (b3_vel; B3_SPEEDS)
 ; Boss3 (Boss1 with boss_kind 0, its bullets aimed)
 b3_on:          ds 1            ; nonzero: the boss is Boss3 (from its start to the next wave's: eb_move moves the bullets as aimed)
 b3_next:        ds 1            ; nonzero: the next boss after wave 5 is Boss3 (a coin at the game's start; then in turn)
@@ -3052,11 +3054,11 @@ eb_aimed:
         ret
 
 ; HL = this wave's enemy bullet speed in 1/100 px a second (BULLET_SPEED *
-; EB_SPEED_LIST's %; the boss's, BOSS_EB_PCT, while there is one)
+; EB_SPEED_LIST's %; the boss's, boss_pct, while there is one)
 eb_speed:
         ld a,(boss_st)
         or a
-        ld a,BOSS_EB_PCT
+        ld a,(boss_pct)
         jr nz,.pct
         ld hl,EB_PCTS
         ld b,EB_PCTS_N
@@ -4867,9 +4869,29 @@ boss_after:
 ; right, in its first colour;
 ; Boss1's bullets one every boss_gap px they move: BOSS_EB_N * boss_gap at
 ; least BOSS_EB_RUN + the longest step - 1, so that the one fired
-; BOSS_EB_N before is gone by then (at BOSS_EB_PCT %: eb_speed); Boss3's
-; first volley B3_WAIT_MS on
+; BOSS_EB_N before is gone by then (at boss_pct %: eb_speed); Boss3's
+; first volley B3_WAIT_MS on. Every boss's bullets: the level's entry of
+; BOSS_EB_SPEED_LIST (the last from then on), boss_pct, and Boss3's b3_speed
 boss_begin:
+        ld a,(level)
+        dec a
+        cp BOSS_PCTS_N
+        jr c,.lv
+        ld a,BOSS_PCTS_N-1
+.lv:    ld e,a
+        ld d,0
+        ld hl,BOSS_PCTS
+        add hl,de
+        ld a,(hl)
+        ld (boss_pct),a
+        ld hl,(b3_speeds)
+        add hl,de
+        add hl,de
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ld (b3_speed),hl
         xor a
         ld (b3_on),a
         ld a,(form_enemy)
@@ -7983,7 +8005,7 @@ RATES_60:       db 60, SHIP_SPEED/60, SHIP_SPEED%60, BULLET_SPEED/60, BULLET_SPE
                 dw EGG_SECS*60
                 dw HI_LIST_MS*60/1000
                 db HI_REPEAT_DELAY_MS*60/1000, HI_REPEAT_MS*60/1000, HI_DONE_MS*60/1000
-                dw (BULLET_SPEED*B3_EB_PCT*65536+100*255*60/2)/(100*255*60)
+                dw B3_SPEEDS_60
 RATES_50:       db 50, SHIP_SPEED/50, SHIP_SPEED%50, BULLET_SPEED/50, BULLET_SPEED%50
                 db CALL_SPEED/50, CALL_SPEED%50, STAR_SPEED/50, STAR_SPEED%50
                 db FORM_TICK_RATE/50, FORM_TICK_RATE%50
@@ -8002,7 +8024,7 @@ RATES_50:       db 50, SHIP_SPEED/50, SHIP_SPEED%50, BULLET_SPEED/50, BULLET_SPE
                 dw EGG_SECS*50
                 dw HI_LIST_MS*50/1000
                 db HI_REPEAT_DELAY_MS*50/1000, HI_REPEAT_MS*50/1000, HI_DONE_MS*50/1000
-                dw (BULLET_SPEED*B3_EB_PCT*65536+100*255*50/2)/(100*255*50)
+                dw B3_SPEEDS_50
         assert RATES_50-RATES_60 == RATES_SIZE && BOOM_STAGES == 3
         assert HI_LIST_MS*60%1000 == 0 && HI_LIST_MS*50%1000 == 0 && HI_LIST_MS*50/1000 > 0
         assert HI_REPEAT_DELAY_MS*60%1000 == 0 && HI_REPEAT_DELAY_MS*50%1000 == 0 && HI_REPEAT_DELAY_MS*60/1000 < 256 && HI_REPEAT_DELAY_MS*50/1000 > 0
@@ -8030,6 +8052,31 @@ BOSS_COLORS_N   equ $-BOSS_COLORS
 BOSS_AFTERS:    db BOSS_AFTER_LIST
 BOSS_AFTERS_N   equ $-BOSS_AFTERS
         assert BOSS_COLORS_N > 0 && BOSS_AFTERS_N > 0
+
+BOSS_PCTS:      db BOSS_EB_SPEED_LIST
+BOSS_PCTS_N     equ $-BOSS_PCTS
+        assert BOSS_PCTS_N > 0 && BOSS_PCTS_N < 128
+; Boss3's bullets' speeds (b3_speed: 1/256 px a frame, x 256 / 255), one
+; for each of BOSS_EB_SPEED_LIST, at 60 and 50 Hz; under 70 px a frame
+; (eb_aimed's Y can't wrap: its top at most line 181)
+B3_SPEEDS_60:
+        lua allpass
+        local v = sj.get_label("BULLET_SPEED")
+        for p in string.gmatch(sj.get_define("BOSS_EB_SPEED_LIST"), "%d+") do
+            local d = 100 * 255 * 60
+            if p + 0 < 1 or v * p * 256 // (100 * 50) >= 70 * 256 then sj.error("BOSS_EB_SPEED_LIST: " .. p) end
+            sj.add_word((v * p * 65536 + d // 2) // d)
+        end
+        endlua
+B3_SPEEDS_50:
+        lua allpass
+        local v = sj.get_label("BULLET_SPEED")
+        for p in string.gmatch(sj.get_define("BOSS_EB_SPEED_LIST"), "%d+") do
+            local d = 100 * 255 * 50
+            sj.add_word((v * p * 65536 + d // 2) // d)
+        end
+        endlua
+        assert B3_SPEEDS_50-B3_SPEEDS_60 == 2*BOSS_PCTS_N
 
 EB_PCTS:        db EB_SPEED_LIST
 EB_PCTS_N       equ $-EB_PCTS
