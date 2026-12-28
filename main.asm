@@ -20,9 +20,9 @@
 ; A dying ship shows the three boom images in turn (BOOM*_60 / BOOM*_50
 ; frames each) and doesn't fire; then its slot is empty, a hole in the
 ; front, and the front is trimmed to its first and last ships. A ship
-; starting to die plays Skyfighter's ship-blown-up sound (1.4 s, U-boat
-; Killer's "water, loud") on PSG channel C; another death starts it again.
-; It wins over the shot's sound where they clash (the PSG's one noise period).
+; starting to die plays a loud, harsh blast (1.4 s) on PSG channel C, where
+; all the explosions play, by priority (exp_start). An explosion wins over
+; the shot's sound where they clash (the PSG's one noise period).
 ; An empty front stays where its last ship died, can't move or shoot, and a
 ; call-up lands there: one starts by itself the frame the front empties. With
 ; no reserve left, GAME OVER shows in the screen's middle (OVER_ROW), centred
@@ -52,14 +52,14 @@
 ; frame show on the next, so the front and the enemies flicker but show.
 ; A bullet that hits an enemy (a pixel of its art on a line the bullet
 ; covered this frame) is gone. An enemy in a pair: the pair breaks up, with
-; U-boat Killer's "miss" boom on PSG channel B, and each of its two enemies
+; U-boat Killer's "miss" boom (PSG channel C), and each of its two enemies
 ; flies on alone, at a random one of FREE_DIRS directions, at the loop's
 ; speed; at the playfield's top or bottom line it turns to a random
 ; direction away from it (not a mirror; from the bottom, BOUNCE_MIN_DEG or
 ; more from level), and past the right or left edge it
 ; comes back on the other side, as the formation. A free enemy hit
 ; explodes where it is, the ship's boom images in its colour, with the
-; ship's death sound. The enemies' sprites take turns in the SAT (its order
+; Skyfighter's ship-blown-up sound. The enemies' sprites take turns in the SAT (its order
 ; rotates every frame), so a fifth sprite on a line flickers instead of
 ; staying hidden (turns of two frames: one straight, one reversed; on lines
 ; of up to 7 sprites no sprite is dropped two frames running).
@@ -180,7 +180,7 @@ RAM_BASE        equ 0E000h
 ; minor (bytes), patch (word, little-endian)
 VERSION_MAJOR   equ 1
 VERSION_MINOR   equ 0
-VERSION_PATCH   equ 7
+VERSION_PATCH   equ 9
 
 ; ---- Tunables --------------------------------------------------------------
 
@@ -323,6 +323,14 @@ BOUNCE_STEPS    equ (BOUNCE_MIN_DEG*FREE_DIRS+359)/360
 BOUNCE_DIRS     equ FREE_DIRS/2-2*BOUNCE_STEPS+1
         assert BOUNCE_STEPS >= 1 && BOUNCE_DIRS >= 1
 ;
+; The explosions share PSG channel C: a new one takes it from one of its
+; priority or lower, or from one whose volume is under EXP_FADED
+EXP_BREAK       equ 0           ; a pair broken up, a boss hit
+EXP_FREE        equ 1           ; a free enemy's death
+EXP_SHIP        equ 2           ; a ship's death
+EXP_BOSS        equ 3           ; a boss's death
+EXP_FADED       equ 6
+
 ; Points: a pair broken up, a free enemy's death (shot, or crashing into a
 ; ship), with a one-ship front; with more ships, the front's share of them
 ; (% by its living ships before the hit: SHARE_1 for one ship or none)
@@ -593,6 +601,8 @@ PSG_VOL_B       equ 9
 PSG_VOL_C       equ 10
 PSG_IO_A        equ 14          ; the joystick port's lines (read)
 PSG_IO_B        equ 15          ; selects the joystick port (write)
+MIX_TONE_C      equ 04h         ; ... channel C's tone
+MIX_NOISE_C     equ 20h         ; ... and noise
 MIX_TONE_A      equ 01h         ; mixer bit: channel A's tone (0 = on)
 MIX_ALL_OFF     equ 3Fh
 
@@ -736,6 +746,8 @@ form_frac:      ds 1
 shot_sound:     ds 2            ; SHOT_60 or SHOT_50
 death_sound:    ds 2            ; DEATH_60 or DEATH_50
 brk_sound:      ds 2            ; BREAK_60 or BREAK_50
+blast_sound:    ds 2            ; BLAST_60 or BLAST_50
+roar_sound:     ds 2            ; ROAR_60 or ROAR_50
 vel_table:      ds 2            ; FREE_VEL_60 or FREE_VEL_50
 boom_frames:    ds BOOM_STAGES  ; frames each boom image shows
 blink_on:       ds 1            ; the splash's text: frames shown ...
@@ -917,17 +929,16 @@ bullet_acc:     ds 1            ; Bresenham remainder, one for all (volleys keep
 bullet_step:    ds 1            ; this frame's px
 pat_hi:         ds 1            ; GRPCGP's high byte with the VDP's write bit
 col_hi:         ds 1            ; ... GRPCOL's
-stars:          ds STARS*STAR
 hc_x:           ds ENEMY_N      ; hit_lines: each enemy's art's left column on screen, mod 256 (bullet_hit)
+stars:          ds STARS*STAR
 star_acc:       ds 1            ; Bresenham remainder
 star_step:      ds 1            ; this frame's px (0 or 1)
 rand_seed:      ds 2            ; xorshift state, never 0
 sfx_ptr:        ds 2            ; the shot sound's next frame in its table, 0 = silent
 shot_mix:       ds 1            ; mixer bits the shot sound switches on now
-death_ptr:      ds 2            ; the death sound's next frame in its table, 0 = silent
-death_mix:      ds 1            ; ... the mixer bits it switches on now
-brk_ptr:        ds 2            ; the same for the break sound
-brk_mix:        ds 1
+exp_ptr:        ds 2            ; the explosion's next frame in its table, 0 = silent
+exp_mix:        ds 1            ; ... the mixer bits it switches on now
+exp_pri:        ds 1            ; ... its priority, EXP_*
 bonus_ptr:      ds 2            ; the happy beep's next frame in its table, 0 = silent
 psg_io:         ds 1            ; mixer bits 6..7 as the BIOS set them
 sat_w:          ds 2            ; GRPATR with the VDP's write bit
@@ -1298,8 +1309,7 @@ main_loop:
         or a
         jr nz,.quiet            ; attract mode: no sound
         call sfx
-        call brk_sfx            ; after sfx: its noise period wins over the shot's ...
-        call death              ; ... and the death sound's over both
+        call exp_sfx            ; after sfx: its noise period wins over the shot's
 .quiet: call build_sat
         jr main_loop
 
@@ -3787,12 +3797,12 @@ hit_lines:
         ret
         assert PLAY_BOTTOM < 0FFh
 
-; The enemy at IY starts to boom (the death sound). Keeps BC, DE.
+; The enemy at IY starts to boom (the enemy's death sound). Keeps BC, DE.
 en_boom:
         ld (iy+EN.ST),EN_BOOM
         ld a,(boom_frames)
         ld (iy+EN.LEFT),a
-        jp death_start
+        jp free_start
 
 ; The enemy at IY leaves its pair, at its place (whole pixels), flying at a
 ; random direction, never level (0 and FREE_DIRS/2 left out). Keeps DE.
@@ -5379,7 +5389,7 @@ boss_hit:
         or a
         ret z
         jp b2_colours           ; (Boss2: its bitmap's)
-; It starts to boom (in its last colour; the death sound), the front's
+; It starts to boom (in its last colour; the roar), the front's
 ; living ships now kept for its bonus (test.tcl: it dies here). Keeps IX.
 boss_dies:
         ld a,BS_BOOM
@@ -5388,7 +5398,7 @@ boss_dies:
         ld (boss_left),a
         call alive_mask
         ld (boss_alive),a
-        call death_start
+        call boss_start
         ld a,(boss_kind)
         or a
         ret z
@@ -6685,7 +6695,7 @@ alive_mask:
         ret
 
 ; The ship in the front slot at HL (boom_stage + the slot) starts to die
-; (the death sound). Keeps BC.
+; (the blast). Keeps BC.
 ship_dies:
         ld (hl),1
         ld a,1
@@ -6694,7 +6704,7 @@ ship_dies:
         add hl,de
         ld a,(boom_frames)
         ld (hl),a               ; boom_left
-        jp death_start
+        jp ship_start
 
 ; Each dying ship's boom: the next image when one's frames are over; after
 ; the last, the slot is empty and the front trimmed to its first and last
@@ -7175,15 +7185,12 @@ init_sound:
         ld a,PSG_VOL_C
         jp psg_write
 
-; The mixer: all off but what the shot, break and death sounds switch on
-; (shot_mix, brk_mix, death_mix; channels A, B and C, so no bit in two),
+; The mixer: all off but what the shot and the explosion switch on
+; (shot_mix, exp_mix; channels A and C, so no bit in both; B is free),
 ; the I/O ports' direction bits kept. Keeps BC, HL.
 mixer:  ld a,(shot_mix)
         ld e,a
-        ld a,(brk_mix)
-        or e
-        ld e,a
-        ld a,(death_mix)
+        ld a,(exp_mix)
         or e
         ld e,a
         ld a,(psg_io)
@@ -7240,7 +7247,7 @@ sfx:
 
 ; One frame of the shot sound on channel A: volume, tone period, noise
 ; bit (sfx.py's table; with the noise on, the noise period is the shot's
-; unless the death sound plays: it shares R6 and wins); its end marker
+; unless an explosion plays: it shares R6 and wins); its end marker
 ; silences the channel
 shot_sfx:
         ld hl,(sfx_ptr)
@@ -7282,13 +7289,7 @@ shot_sfx:
         ld a,PSG_VOL_A
         call psg_write
         jp mixer
-        assert ((SHOT_NOISE_BIT|MIX_TONE_A) & (DEATH_MIX|BREAK_MIX)) == 0 && (DEATH_MIX & BREAK_MIX) == 0
-
-; (Re)start the death sound (test.tcl: it starts here)
-death_start:
-        ld hl,(death_sound)
-        ld (death_ptr),hl
-        ret
+        assert ((SHOT_NOISE_BIT|MIX_TONE_A) & (MIX_TONE_C|MIX_NOISE_C)) == 0
 
 ; Start the happy beep (test.tcl: it starts here)
 bonus_start:
@@ -7296,62 +7297,97 @@ bonus_start:
         ld (bonus_ptr),hl
         ret
 
-; (Re)start the break sound (test.tcl: it starts here)
+; An explosion starts (test.tcl: at these labels): a pair broken up or a
+; boss hit, a free enemy's death, a ship's, a boss's. Keep BC, DE.
 brk_start:
         ld hl,(brk_sound)
-        ld (brk_ptr),hl
+        ld a,EXP_BREAK
+        jr exp_start
+free_start:
+        ld hl,(death_sound)
+        ld a,EXP_FREE
+        jr exp_start
+ship_start:
+        ld hl,(blast_sound)
+        ld a,EXP_SHIP
+        jr exp_start
+boss_start:
+        ld hl,(roar_sound)
+        ld a,EXP_BOSS
+; ... table HL, priority A: it takes the channel, from its start, if none
+; plays, or one of its priority or lower, or one faded under EXP_FADED
+; (its next frame's volume; its end marker too); else it's ignored
+exp_start:
+        push hl
+        ld hl,(exp_ptr)
+        inc h
+        dec h
+        jr z,.take              ; (no table is in page 0)
+        push hl
+        ld hl,exp_pri
+        cp (hl)
+        pop hl
+        jr nc,.take
+        push af
+        ld a,(hl)
+        cp EXP_FADED
+        jr nc,.ignore
+        pop af
+.take:  pop hl
+        ld (exp_ptr),hl
+        ld (exp_pri),a
         ret
+.ignore:
+        pop af
+        pop hl
+        ret
+        assert EXP_BREAK < EXP_FREE && EXP_FREE < EXP_SHIP && EXP_SHIP < EXP_BOSS
 
-; One frame of the death sound on channel C, and of the break sound on
-; channel B: volume, noise period, tone period (sfx.py's tables), tone and
-; noise on; the end marker silences the channel and switches them off
-death:  ld ix,death_ptr
-        ld bc,DEATH_MIX*256+PSG_TONE_C
-        jr boom_sfx
-brk_sfx:
-        ld ix,brk_ptr
-        ld bc,BREAK_MIX*256+PSG_TONE_B
-; ... the table pointer at IX, its mixer bits at IX+2 (B when on), the
-; channel's tone register C
-boom_sfx:
-        ld l,(ix+0)
-        ld h,(ix+1)
+; One frame of the explosion on channel C: volume, noise period, tone
+; period (sfx.py's tables), noise and tone on (EXP_NO_TONE in the noise
+; period's byte: noise alone, no tone period in the table);
+; the end marker silences the channel and switches them off
+exp_sfx:
+        ld hl,(exp_ptr)
         ld a,h
         or l
         ret z
-        ld d,(hl)               ; volume, 0 = the end
-        inc d
-        dec d
+        ld a,(hl)               ; volume, 0 = the end
+        or a
         jr z,.end
+        ld d,a
         inc hl
-        ld e,(hl)
+        ld c,(hl)
+        inc hl
+        ld a,c
+        and 1Fh
+        ld e,a
         ld a,PSG_NOISE
         call psg_write
-        inc hl
+        ld b,MIX_NOISE_C
+        bit 7,c
+        jr nz,.put
         ld e,(hl)
-        ld a,c
+        ld a,PSG_TONE_C
         call psg_write
         inc hl
         ld e,(hl)
-        ld a,c
-        inc a
-        call psg_write
         inc hl
+        ld a,PSG_TONE_C+1
+        call psg_write
+        ld b,MIX_NOISE_C|MIX_TONE_C
+.put:   ld (exp_ptr),hl
         ld a,b
-.put:   ld (ix+0),l
-        ld (ix+1),h
-        ld (ix+2),a
+        ld (exp_mix),a
         ld e,d
-        ld a,c
-        rrca                    ; the channel
-        add a,PSG_VOL_A
+        ld a,PSG_VOL_C
         call psg_write
         jp mixer
 .end:   ld hl,0
-        xor a
+        ld d,l
+        ld b,l
         jr .put
-        assert death_mix == death_ptr+2 && brk_mix == brk_ptr+2
-        assert PSG_TONE_B == 2 && PSG_VOL_B == PSG_VOL_A+1 && PSG_VOL_C == PSG_VOL_A+2
+        assert EXP_NO_TONE == 80h
 
 ; ---- High scores -----------------------------------------------------------
 
@@ -8098,7 +8134,7 @@ hsc_xor:
 RATES_60:       db 60, SHIP_SPEED/60, SHIP_SPEED%60, BULLET_SPEED/60, BULLET_SPEED%60
                 db CALL_SPEED/60, CALL_SPEED%60, STAR_SPEED/60, STAR_SPEED%60
                 db FORM_TICK_RATE/60, FORM_TICK_RATE%60
-                dw SHOT_60, DEATH_60, BREAK_60, FREE_VEL_60
+                dw SHOT_60, DEATH_60, BREAK_60, BLAST_60, ROAR_60, FREE_VEL_60
                 db BOOM1_60, BOOM2_60, BOOM3_60
                 db BLINK_ON_MS*60/1000, BLINK_OFF_MS*60/1000
                 db WAVE_DELAY_MS*60/1000
@@ -8117,7 +8153,7 @@ RATES_60:       db 60, SHIP_SPEED/60, SHIP_SPEED%60, BULLET_SPEED/60, BULLET_SPE
 RATES_50:       db 50, SHIP_SPEED/50, SHIP_SPEED%50, BULLET_SPEED/50, BULLET_SPEED%50
                 db CALL_SPEED/50, CALL_SPEED%50, STAR_SPEED/50, STAR_SPEED%50
                 db FORM_TICK_RATE/50, FORM_TICK_RATE%50
-                dw SHOT_50, DEATH_50, BREAK_50, FREE_VEL_50
+                dw SHOT_50, DEATH_50, BREAK_50, BLAST_50, ROAR_50, FREE_VEL_50
                 db BOOM1_50, BOOM2_50, BOOM3_50
                 db BLINK_ON_MS*50/1000, BLINK_OFF_MS*50/1000
                 db WAVE_DELAY_MS*50/1000

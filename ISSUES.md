@@ -29,6 +29,12 @@ flagged, so their stars take `star`'s full way), its start
 the enemy; could be split over two frames), its death (`move_bullets`
 6.0 ms: `b2_erase`, 256 VRAM bytes, inside it).
 
+Seen 2026-12-28 (1.0.9): one frame dropped in `make test-disk` on the
+Expert (16.87 ms), the test's staged collisions: three crashes killing
+three ships on a star step (`collide` 4.0 ms), with all 8 score digits
+redrawn (99999890, written by the test, to 99999999: `show_score` 3.4 ms).
+The other runs passed; that run's worst frame otherwise: 15.7 ms.
+
 **Decision:** the user's (2026-11-25): enough for now; apply these only
 when a step really needs them (a frame over budget). The candidates:
 Boss2's start and death split over two frames, its hidden stars
@@ -75,3 +81,7 @@ Five loops (1.0.7): their tables are now a byte a tick, a step from the
 tick before (2 bytes a tick before): all five take 2435 bytes, about
 what the two took. The BIN's code ends at C628h, the whole load at
 CFABh: still about 2.4 KB left.
+
+Explosions by priority, the ships' blast, the bosses' roar (1.0.8, 1.0.9):
+the BIN's code ends at C910h, the whole load at D293h: about 1.6 KB
+left.

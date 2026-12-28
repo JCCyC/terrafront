@@ -103,9 +103,9 @@ first ship to its last, holes included: ship-gap-ship can still call one
 up (from either side), ship-gap-gap-ship can't. A dying ship (`ship_dies`)
 shows `images/player-ship-boom-1..3.png`
 (9×16, the ship's art box) for 6/4/5 frames at 60 Hz, 5/3/4 at 50 Hz, and
-doesn't fire, and Skyfighter's ship-blown-up sound plays on PSG channel C
-(1.4 s, U-boat Killer's "water, loud"; another death restarts it; where
-it clashes with the shot's sound, the PSG's one noise period, it wins); then its slot is a hole, and the front is trimmed to its
+doesn't fire, and the blast plays (`BLAST_60/50`, 1.4 s, louder and
+harsher than the enemies' death sound: noise alone, 0.35 s at volume 15,
+its period up and down every frame; the user likes it as is); then its slot is a hole, and the front is trimmed to its
 first and last ships. An emptied front stays where its last ship died,
 can't move or shoot, and a call-up lands there: the frame the front is
 empty (its last boom over), with no call-up flying, one starts by itself
@@ -328,7 +328,7 @@ the bullet covered, where it shows); each hit (`boss_hit`) (re)starts the break 
 pair's; colours `FORM_COLOR_REDDENING`
 (5 7 3 2 10 11 9 8 13), the next every 10 hits (`BOSS_HITS`); 10 in the
 last: it dies (`boss_dies`: `boss_alive` = the front's living ships then;
-the ship's death sound), booming as 8 ship booms side by side
+the roar, below), booming as 8 ship booms side by side
 (`BOSS_BOOM_PATTERN`, png2spr.py: the 3 boom images at columns 0, 8, 16,
 24, 31, 39, 47, 55, as 4 sprites each, names 48.., in its last colour, the
 ship's boom frame counts; `boss_booms`, after `enemy_booms`); then a
@@ -468,8 +468,7 @@ art on a line the bullet covered that frame (its new top to its old
 bottom), checked against where the enemies show (before they move); the
 bullet is gone (`volley_hits`, `bullet_hit`). An enemy in a pair: the pair
 breaks up, with U-boat Killer's "miss" (its `BOOM_WATER`, a depth charge on
-the seabed; Skyfighter's `BOOM_ROCK`, byte for byte; 0.8 s) on PSG channel
-B, and each of its two enemies (`enemies`, 8 records, pair k = enemies 2k
+the seabed; Skyfighter's `BOOM_ROCK`, byte for byte; 0.8 s), and each of its two enemies (`enemies`, 8 records, pair k = enemies 2k
 and 2k+1) flies alone from where it was, at a random one of 64 directions (never
 level: 0 and 32 are left out),
 at the loop's speed, the square legs' (102.3 px/s; `FREE_VEL_60/50` in
@@ -482,8 +481,20 @@ purpose: it starts high, so it can be shot first, an urgency), 30..150°: the 21
 `BOUNCE_STEPS`, `BOUNCE_DIRS`; not a mirror). x is mod 272 as the
 formation's. A free enemy hit: it shows the ship's three boom images in its
 own colour, where it was (the boom's art box from the enemy's left column),
-for the ship's boom frame counts, and the ship's death sound (re)starts;
-then it's gone. Noise period (R6) priority: death > break > shot.
+for the ship's boom frame counts, and the death sound starts (`DEATH_60/50`, 1.4 s, Skyfighter's
+ship-blown-up sound); then it's gone.
+**Explosions** (user's spec): all on PSG channel C (`exp_sfx`, `exp_ptr`,
+`exp_pri`), by priority: a pair broken up or a boss hit (`brk_start`,
+`EXP_BREAK`) < a free enemy's death (`free_start`) < a ship's
+(`ship_start`) < a boss's (`boss_start`: the
+roar, `ROAR_60/50`, 1.8 s, the ships' blast's generator, as loud but
+lower-pitched, 0.5 s at volume 15; the user's pick by ear). The blast's
+and the roar's tables take 2 bytes a frame (`EXP_NO_TONE`: no tone period). A new
+one takes the channel, from its start, if none plays, or one of its
+priority or lower, or one whose next volume is under `EXP_FADED` (6);
+else it's ignored (`exp_start`). An explosion's noise period (R6) wins
+over the shot's. Channel B is free, kept for a quiet, constant "wee-ooo"
+in the background during the game (the user's next step, not done yet).
 Collisions (`collide`, after `move_enemies`): each free enemy, where it
 shows this frame (after its move), against each living ship of the front
 (after the call-up and the move): a pixel of the enemy's art on a pixel of
@@ -585,9 +596,8 @@ there, and remove an entry when it's fixed.
   on frames at 300 entries a second; only `CYCLE_SECS` sets the timing;
   the free enemies' velocity tables; `path.py --loops` → `build/loops.inc`:
   the five loops' tables, `FORM_LOOP_0..4`, in the BIN's
-  page 1 part) and `sfx.py` (→ `build/sfx.inc`: the shot, death and break
-  sound tables and the bonus beep's; the death one is Skyfighter's `BOOM_SHIP`, the break one its
-  `BOOM_ROCK`, byte for byte) and
+  page 1 part) and `sfx.py` (→ `build/sfx.inc`: the shot, death, break, blast and roar sound tables and the bonus beep's; the death one is Skyfighter's `BOOM_SHIP`, the break one its
+  `BOOM_ROCK`, byte for byte; the ships' blast, the bosses' roar) and
   `font.py` (→ `build/font.inc`: `FONT`, 6 bytes a glyph; `font.py --raw`
   prints them for the test) and
   `title.py` (→ `build/title.inc`: the splash's SCREEN 2 pattern and colour
@@ -633,10 +643,11 @@ there, and remove an entry when it's fixed.
   kth living ship, `ship_dies` called from a breakpoint at `move_bullets`,
   where the removed test keys were read): a boom's images and frame counts
   in the SAT, no bullet from a dying ship, holes, C refused for
-  ship-gap-gap-ship, the death sound (every frame: channel C's volume,
-  tone, noise period and mixer bits against the table, restarted by each
-  death, its noise period winning over the shot's; the last
-  one plays out in 1.4 s), a kill with no such ship, trims, ship-gap-ship calling
+  ship-gap-gap-ship, the explosions (`exp_frame`, every frame: channel C's
+  volume, tone, noise period and mixer bits against the test's model of the
+  priorities, `exp_new` at each start's label; channel B silent; the last
+  blast plays out in 1.4 s; then `plan_prio`: starts staged by `tboom`,
+  each priority against the others, a faded one taken over), a kill with no such ship, trims, ship-gap-ship calling
   up from either side, an emptied front's call-up of the last reserve
   starting by itself that frame (no move, no shot meanwhile), landing
   where its last ship died (the test writes `reserves` in RAM for these
@@ -826,8 +837,7 @@ nothing out of cheat mode; its
   in their bytes, the enemy bullets against its own model (each down the
   frame's step, Bresenham exact for the wave's %, gone past line 183, a
   new one in the first free slot, never more than the wave's most),
-  channel B against the break
-  table, and the enemies and volleys against its own model of the frame
+  channel C against the explosions' tables by priority, and the enemies and volleys against its own model of the frame
   (booms on, every bullet's hit test against the art in game order, the
   free enemies' flight exact to 1/256 px, wraps and bounces; the
   collisions: every free enemy after its move against the ships living

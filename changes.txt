@@ -1,5 +1,14 @@
 TERRA FRONT - CHANGES
 
+Version 1.0.9
+
+- A deep, long explosion when a boss dies.
+
+Version 1.0.8
+
+- A louder, harsher explosion when you lose a ship.
+- Sound: bigger explosions are no longer cut off by smaller ones.
+
 Version 1.0.7
 
 - Even more variety in the waves: the waves now take five different

@@ -90,16 +90,47 @@ set n 0
 set steps {}        ;# list of {frame script}
 proc at {frame body} { lappend ::steps [list $frame $body] }
 
-# The death sound: kill_nth (re)starts it; death_frame checks channel C
-# against the table every frame
-set dnew 0 ; set didx -1 ; set druns {} ; set dstarts 0
-set dbad 0 ; set dclash 0 ; set dframes 0 ; set dfirst ""
-cart_bp $sym(death_start) {} { incr ::dnew }  ;# each call (two booms can start in one frame)
-# The break sound: brk_start (re)starts it; brk_frame checks channel B
-set bnew 0 ; set bidx -1 ; set bruns {} ; set bstarts 0
-set bbad 0 ; set bframes 0 ; set bfirst ""
-set brk_all 0 ; set brk_seen 0
-cart_bp $sym(brk_start) {} { incr ::bnew ; incr ::brk_all }  ;# each call (two pairs can break up in one frame)
+# The explosions, all on channel C, from the spec: a pair broken up or a
+# boss hit < a free enemy's death < a ship's < a boss's. A new one takes
+# the channel (from its table's first frame) if none plays, or one of its
+# priority or lower, or one whose next volume is under 6; else it's
+# ignored. exp_new follows each start (a breakpoint at each label);
+# exp_frame checks the channel against the table every frame.
+# dnew, dstarts: the deaths' starts asked for (heard or not); brk_all,
+# bstarts: the break-ups' and hits'.
+set dnew 0 ; set dstarts 0 ; set bstarts 0 ; set brk_all 0 ; set brk_seen 0
+set xkind "" ; set xidx 0       ;# what plays, its next frame
+set xbad 0 ; set xfirst "" ; set xframes 0 ; set xclash 0
+array set xpri {break 0 free 1 ship 2 boss 3}
+array set xtab {break BREAK free DEATH ship BLAST boss ROAR}
+array set xsize {break 4 free 4 ship 2 boss 2}    ;# bytes a frame (the last two: noise alone, no tone period)
+array set xcalls {break 0 free 0 ship 0 boss 0}
+array set xruns {break {} free {} ship {} boss {}}   ;# frames of each one played to its end
+array set xhow {idle 0 over 0 faded 0 ignored 0}
+proc xrow {i} { expr {$::sym($::xtab($::xkind)_$::F) + $::xsize($::xkind)*$::xidx + $i} }
+proc exp_new {kind} {
+	incr ::xcalls($kind)
+	if {$kind eq "break"} { incr ::bstarts ; incr ::brk_all } else { incr ::dnew ; incr ::dstarts }
+	if {$::xkind eq ""} { set how idle
+	} elseif {$::xpri($kind) >= $::xpri($::xkind)} { set how over
+	} elseif {[debug read memory [xrow 0]] < 6} { set how faded
+	} else { set how ignored }
+	incr ::xhow($how)
+	if {$how ne "ignored"} { set ::xkind $kind ; set ::xidx 0 }
+}
+foreach k {break free ship boss} l {brk_start free_start ship_start boss_start} { cart_bp $sym($l) {} [list exp_new $k] }
+# Explosions started by the test: tboom label.., that frame's (called as tkill's)
+set tbooms {}
+proc tboom {args} { set ::tbooms $args }
+cart_bp $sym(call_up) {} {
+	if {[llength $::tbooms]} {
+		set l [lindex $::tbooms 0] ; set ::tbooms [lrange $::tbooms 1 end]
+		set sp [expr {[reg sp] - 2}]
+		poke16 $sp $::sym(call_up) ; reg sp $sp
+		reg pc $::sym($l)
+		exp_new [string map {brk break _start ""} $l]   ;# (its breakpoint doesn't fire)
+	}
+}
 # The bonus ship: BONUS_WAVES (2) waves in a row finished (next_wave.done:
 # the frame's work that made the last enemy gone) with no ship lost
 # (ship_dies) gain a reserve ship, if under RESERVE_MAX (4) and not game
@@ -290,8 +321,7 @@ proc frame {} {
 		try star_frame
 		try check_bitmap
 		try call_frame
-		try death_frame
-		try brk_frame
+		try exp_frame
 		try form_frame
 		try enemy_frame
 	}
@@ -641,10 +671,16 @@ proc plan_kills {a} {
 	# the last death sound plays out
 	at [expr {$b+5+$F*3/2}] {
 		set want [expr {$::F == 60 ? 84 : 70}]
-		check {$::dstarts >= 8 && $::didx == -1 && [lindex $::druns end] == $want} "death sound: $::dstarts starts, the last plays out in [lindex $::druns end] frames (want $want, 1.4 s; runs $::druns)"
-		check {$::dbad == 0 && $::dframes > 0} "death sound on channel C = DEATH table, every frame ($::dframes frames playing, $::dclash with the shot's noise on too; [expr {$::dbad ? "first wrong: $::dfirst" : "none wrong"}])"
+		check {$::dstarts >= 8 && $::xkind eq "" && [lindex $::xruns(ship) end] == $want} "ships' blast: $::dstarts starts, the last plays out in [lindex $::xruns(ship) end] frames (want $want, 1.4 s; runs $::xruns(ship))"
+		check {$::xbad == 0 && $::xframes > 0} "the blast on channel C = its table, every frame ($::xframes frames playing, $::xclash with the shot's noise on too; [xwrong])"
 	}
-	at [expr {$b+8+$F*3/2}] { plan_enemies }
+	set pr [plan_prio [expr {$b+8+$F*3/2}]]
+	at $pr {
+		check {$::xkind eq "" && $::xbad == 0} "explosions staged: all as the priorities, played out, every frame ([xwrong])"
+		set ::xcalls(boss) 0
+		set ::bstarts 0     ;# (the staged ones don't count)
+		plan_enemies
+	}
 }
 
 # Every frame from kills 3, 2, 1 on: the frame the front is empty, a
@@ -673,40 +709,66 @@ proc final_checks {} {
 	check {$::coming_seen > 0} "the incoming ship's sprite showed on $::coming_seen frames"
 	check_stars_end
 	check_form_end
-	check {$::dbad == 0 && $::dframes > 0} "death sound on channel C = DEATH table, every frame, enemies' booms too ($::dframes frames playing; [expr {$::dbad ? "first wrong: $::dfirst" : "none wrong"}])"
+	check {$::xbad == 0 && $::xframes > 0} "explosions on channel C = their tables by priority every frame, channel B silent ($::xframes frames playing; starts: $::xhow(idle) on silence, $::xhow(over) over one of the same or a lower priority, $::xhow(faded) over a faded one, $::xhow(ignored) ignored; [xwrong])"
 	say "frames dropped (the main loop late for a frame): $::dropped in all"
 }
 
-# The death sound, after a frame's work: started this frame -> the table's
-# first row. Playing: R10 its volume, R4/R5 its tone, channel C's tone and
-# noise on, R6 its noise period (even while the shot's noise is on: the
-# death sound wins);
-# at its end marker, or idle: R10 0, channel C's tone and noise off.
-# A run's frames are counted, from its (re)start to its end marker.
-proc death_frame {} {
-	if {$::dnew} { set ::didx 0 ; incr ::dstarts $::dnew ; set ::dnew 0 }
+# The explosion, after a frame's work: R10 its volume, R6 its noise period
+# (even with the shot's noise on: the explosion wins), channel C's noise
+# on, its tone too with R4/R5 (a ship's, a boss's: noise alone); at its end marker,
+# or idle: R10 0, channel C's tone and noise off. Channel B: always off.
+proc exp_frame {} {
+	set ::dnew 0        ;# (that frame's only)
 	set mix [psg 7]
-	set got [list [psg 10] [psg 4] [psg 5] [psg 6] [expr {$mix & 0x24}]]
-	if {$::didx >= 0} {
-		set t [expr {$::sym(DEATH_$::F) + 4*$::didx}]
-		set v [debug read memory $t]
+	set got [list [psg 10] [expr {$mix & 0x24}] [psg 9] [expr {$mix & 0x12}]]
+	set want {0 36 0 18}
+	if {$::xkind ne ""} {
+		set v [debug read memory [xrow 0]]
 		if {$v == 0} {
-			lappend ::druns $::didx
-			set ::didx -1
-			set want [list 0 [lindex $got 1] [lindex $got 2] [lindex $got 3] 36]
+			lappend ::xruns($::xkind) $::xidx
+			set ::xkind ""
 		} else {
-			incr ::dframes
-			if {!($mix & 0x08)} { incr ::dclash }
-			set want [list $v [debug read memory [expr {$t+2}]] [debug read memory [expr {$t+3}]] [debug read memory [expr {$t+1}]] 0]
-			incr ::didx
+			incr ::xframes
+			if {!($mix & 0x08)} { incr ::xclash }
+			lappend got [psg 6] ; lset want 0 $v ; lappend want [expr {[debug read memory [xrow 1]] & 0x1F}]
+			if {$::xsize($::xkind) == 2} { lset want 1 4 } else {
+				lset want 1 0
+				lappend got [psg 4] [psg 5] ; lappend want [debug read memory [xrow 2]] [debug read memory [xrow 3]]
+			}
+			incr ::xidx
 		}
-	} else {
-		set want [list 0 [lindex $got 1] [lindex $got 2] [lindex $got 3] 36]
 	}
-	if {$got != $want} {
-		if {!$::dbad} { set ::dfirst "frame $::n: R10 R4 R5 R6 mix-C $got, want $want" }
-		incr ::dbad
+	if {$got ne $want} {
+		if {!$::xbad} { set ::xfirst "frame $::n ($::xkind $::xidx): R10 mix-C R9 mix-B R6 R4 R5 $got, want $want" }
+		incr ::xbad
 	}
+}
+proc xwrong {} { expr {$::xbad ? "first wrong: $::xfirst" : "none wrong"} }
+
+# The priorities, staged: {frame's starts, what plays then, its frame}
+proc plan_prio {a} {
+	set F $::F
+	array set ::xhow0 [array get ::xhow]
+	set f1 [expr {$F*12/10}]        ;# 1.2 s: a death or a blast under volume 6
+	set f2 [expr {$F*3/2}]          ;# 1.5 s: a boss's too
+	set t $a
+	foreach {starts kind idx wait} [list \
+		brk_start break 1 5   brk_start break 1 5   free_start free 1 5   brk_start free 6 5 \
+		free_start free 1 5   ship_start ship 1 5   free_start ship 6 5   brk_start ship 11 5 \
+		ship_start ship 1 5   boss_start boss 1 5   ship_start boss 6 5   brk_start boss 11 5 \
+		{ship_start boss_start free_start} boss 1 $f2   brk_start break 1 5 \
+		{ship_start brk_start} ship 1 $f1   free_start free 1 [expr {$F*3/2}]] {
+		at $t [list tboom {*}$starts]
+		at [expr {$t+1}] [list prio_check $starts $kind $idx]
+		incr t [subst $wait]
+	}
+	return $t
+}
+proc prio_check {starts kind idx} {
+	# (what the frame just done plays, by the game's own RAM)
+	set p [expr {[m exp_ptr] + 256*[m exp_ptr 1]}]
+	set want [expr {$::sym($::xtab($kind)_$::F) + $::xsize($kind)*$idx}]
+	check {$p == $want && [m exp_pri] == $::xpri($kind)} "explosions staged: $starts: then the $kind sound's frame $idx (pointer $p, want $want; priority [m exp_pri])"
 }
 
 # A slot's SAT entries ({Y name} a frame) from the first boom name on:
@@ -2059,35 +2121,6 @@ proc collide_model {cur st left} {
 	incr ::coll_ships [llength $killed]
 }
 
-# The break sound, after a frame's work, as death_frame: channel B's
-# volume, tone and mixer bits against the BREAK table; its noise period
-# too while the death sound is silent (else the death sound's wins)
-proc brk_frame {} {
-	if {$::bnew} { incr ::bstarts $::bnew ; set ::bnew 0 ; set ::bidx 0 }
-	set mix [psg 7]
-	set got [list [psg 9] [psg 2] [psg 3] [expr {$mix & 0x12}]]
-	if {$::bidx >= 0} {
-		set t [expr {$::sym(BREAK_$::F) + 4*$::bidx}]
-		set v [debug read memory $t]
-		if {$v == 0} {
-			lappend ::bruns $::bidx
-			set ::bidx -1
-			set want [list 0 [lindex $got 1] [lindex $got 2] 18]
-		} else {
-			incr ::bframes
-			set want [list $v [debug read memory [expr {$t+2}]] [debug read memory [expr {$t+3}]] 0]
-			if {![psg 10] && [psg 6] != [debug read memory [expr {$t+1}]]} { lappend got "R6 [psg 6]" }
-			incr ::bidx
-		}
-	} else {
-		set want [list 0 [lindex $got 1] [lindex $got 2] 18]
-	}
-	if {$got ne $want} {
-		if {!$::bbad} { set ::bfirst "frame $::n: R9 R2 R3 mix-B $got, want $want" }
-		incr ::bbad
-	}
-}
-
 # The enemies' part. One ship at the left edge, no reserves. Hits on.
 # 1: aim at the pairs (the test holds the arrows toward the nearest
 # enemy still in a pair, and fires every 4 frames) until every pair has
@@ -2297,10 +2330,13 @@ proc enemy_end {} {
 	}
 	check {[llength $bad] == 0} "each enemy's boom: images 1..3 for [lindex $want 1]/[lindex $want 3]/[lindex $want 5] frames, then gone (wrong: $bad)"
 	set bf [expr {$::F == 60 ? 48 : 40}]
-	check {$::bstarts_w1 == 4 && $bf in $::bruns && $::bidx == -1} "break sound: $::bstarts_w1 starts in the first wave, played out in $bf frames (0.8 s; runs $::bruns)"
-	check {$::bbad == 0 && $::bframes > 0} "break sound on channel B = BREAK table every frame, its noise period while the death sound is silent ($::bframes frames; [expr {$::bbad ? "first wrong: $::bfirst" : "none wrong"}])"
+	set df [expr {$::F == 60 ? 84 : 70}]
+	set bad {}
+	foreach {k w} [list break $bf free $df ship $df boss [expr {$::F*9/5}]] { foreach r $::xruns($k) { if {$r != $w} { lappend bad "$k $r" } } }
+	check {$::bstarts_w1 == 4 && [llength $::xruns(free)] && $bad eq {}} "break sound: $::bstarts_w1 starts in the first wave; every explosion not cut short plays $bf (break-ups, 0.8 s) or $df frames (1.4 s; a boss's 1.8 s) (runs: [array get ::xruns])"
+	check {$::xbad == 0} "the explosions = their tables by priority every frame ([xwrong])"
 	set ebk [expr {$::eb_kills - $::ebk0}]
-	check {$::dstarts - $::dstarts0 == $::booms_n + $::coll + $::coll_ships + $ebk} "a booming enemy, a ship touched and a ship hit by an enemy bullet (re)start the death sound ([expr {$::dstarts - $::dstarts0}] starts; $::booms_n + $::coll + $::coll_ships + $ebk)"
+	check {$::dstarts - $::dstarts0 == $::booms_n + $::coll + $::coll_ships + $ebk} "a booming enemy, a ship touched and a ship hit by an enemy bullet start their death sounds ([expr {$::dstarts - $::dstarts0}] starts; $::booms_n + $::coll + $::coll_ships + $ebk)"
 	check {$::vis_bad == 0 && $::frontcrowd > 0} "lines with 5..7 sprites: no sprite dropped two frames running ($::crowded crowded line-frames, $::frontcrowd frames with the front's lines crowded, $::overcrowded line-frames with 8 or more; $::vis_bad wrong)"
 	check {$::edropped == 0} "no frame dropped while the enemies are hit and fly, a new wave too ($::edropped: frames $::edrops)"
 	set ::nocheck 1
@@ -2709,6 +2745,7 @@ proc boss_hunt {} {
 proc boss_end {} {
 	set ::bwatch 0
 	set offs [lsort -integer -unique $::boffs]
+	check {$::xcalls(boss) == 4} "each boss's death starts its sound, once ($::xcalls(boss) starts, 4 bosses)"
 	check {$::bbad == 0 && $::bosses == 4} "bosses after waves 5, 10, 15 and 20 = the model every frame: its sprites (patterns, colour, place), 32 px/s between columns 0 and 192, its rain (one every gap px at the level's % of 230 px/s: 72 in level 1, 76 in level 2, 5 in flight at most, 4 or 5 once it's going), the hits (each bullet on its art: gone, the break sound (re)started ($::bbrk starts); every 10 the next colour of 5 7 3 2 10 11 9 8 13; 10 in 13: it dies), its booms, \"BONUS ddd POINTS\" for 2 s, its points by the front's share as it died, the next wave ($::bosses bosses: {boss ships points frames ok} $::bres; [expr {$::bbad ? "first wrong: $::bfirst" : "none wrong"}])"
 	lassign $::b1 runs want hits shots mn mx txt drop sc
 	set nb [llength $::boffs]
