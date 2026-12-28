@@ -29,11 +29,12 @@ flagged, so their stars take `star`'s full way), its start
 the enemy; could be split over two frames), its death (`move_bullets`
 6.0 ms: `b2_erase`, 256 VRAM bytes, inside it).
 
-Seen 2026-12-28 (1.0.9): one frame dropped in `make test-disk` on the
-Expert (16.87 ms), the test's staged collisions: three crashes killing
-three ships on a star step (`collide` 4.0 ms), with all 8 score digits
-redrawn (99999890, written by the test, to 99999999: `show_score` 3.4 ms).
-The other runs passed; that run's worst frame otherwise: 15.7 ms.
+The siren (2026-12-28, 1.1.0; 0.2 ms a frame at most) put a Boss2 frame
+over on the Expert (16.75 ms: `move_bullets` 6.1 ms, a hit changing its
+colour), so `b2_put` now writes a byte in 46 T (about 64), and the mixer
+is written once a frame (up to 3 times before). The worst frame profiled
+since: 15.9 ms (the disk version on the Expert; a Boss2 fight's star
+step), no frame dropped on any machine.
 
 **Decision:** the user's (2026-11-25): enough for now; apply these only
 when a step really needs them (a frame over budget). The candidates:
@@ -82,6 +83,6 @@ tick before (2 bytes a tick before): all five take 2435 bytes, about
 what the two took. The BIN's code ends at C628h, the whole load at
 CFABh: still about 2.4 KB left.
 
-Explosions by priority, the ships' blast, the bosses' roar (1.0.8, 1.0.9):
-the BIN's code ends at C910h, the whole load at D293h: about 1.6 KB
-left.
+Explosions by priority, the ships' blast, the bosses' roar, the siren
+(1.1.0): the BIN's code ends at CAC8h, the whole load at D44Bh:
+about 1.2 KB left.

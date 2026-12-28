@@ -493,8 +493,18 @@ and the roar's tables take 2 bytes a frame (`EXP_NO_TONE`: no tone period). A ne
 one takes the channel, from its start, if none plays, or one of its
 priority or lower, or one whose next volume is under `EXP_FADED` (6);
 else it's ignored (`exp_start`). An explosion's noise period (R6) wins
-over the shot's. Channel B is free, kept for a quiet, constant "wee-ooo"
-in the background during the game (the user's next step, not done yet).
+over the shot's. **Siren** (user's spec): a quiet "wee-ooo" (square tone, volume 9,
+`SIREN_VOL`) on PSG channel B (`siren`, after `exp_sfx`) from a game's
+start to its game over, waits and bosses included; silent in pause,
+game over and attract mode. Five pitch pairs (`SIREN_*` in `sfx.py`; low
+200, 263, 346, 456, 600 Hz, each gliding an octave up and back, a
+cosine): waves 1..5 of a level from the lowest to the highest, 6..10
+again (`siren_wave`, `form_enemy` mod 5), a boss the highest
+(`siren_boss`; the user tried random pairs first: worse), each from its
+low pitch; a cycle 1.2 s, in a boss fight 0.8 s (till the next
+wave); constant within a wave (no quickening: user's choice). Phase
+`siren_ph` + `siren_step` a frame; `SIREN_GLIDE` + 19·pair index
+`SIREN_PERIODS` (48 to the octave), for both rates.
 Collisions (`collide`, after `move_enemies`): each free enemy, where it
 shows this frame (after its move), against each living ship of the front
 (after the call-up and the move): a pixel of the enemy's art on a pixel of
@@ -566,7 +576,8 @@ frame on the Expert (60 Hz) = 90 px/s, measured in openMSX from the SAT
 while holding →. Terra Front's ship is 20% faster: 108 px/s.
 
 **Version:** every change to the ROM or BIN bumps `VERSION_PATCH` (user's
-rule), with its entry in `changes.txt` (player-facing; hidden features as
+rule; but once for a whole piece of work, not at each try or tweak of it before
+its commit), with its entry in `changes.txt` (player-facing; hidden features as
 the eggs: generic or none) and `terrafnt.txt`'s first line, so `make zip`
 passes.
 
@@ -596,7 +607,7 @@ there, and remove an entry when it's fixed.
   on frames at 300 entries a second; only `CYCLE_SECS` sets the timing;
   the free enemies' velocity tables; `path.py --loops` → `build/loops.inc`:
   the five loops' tables, `FORM_LOOP_0..4`, in the BIN's
-  page 1 part) and `sfx.py` (→ `build/sfx.inc`: the shot, death, break, blast and roar sound tables and the bonus beep's; the death one is Skyfighter's `BOOM_SHIP`, the break one its
+  page 1 part) and `sfx.py` (→ `build/sfx.inc`: the shot, death, break, blast, roar and siren sound tables and the bonus beep's; the death one is Skyfighter's `BOOM_SHIP`, the break one its
   `BOOM_ROCK`, byte for byte; the ships' blast, the bosses' roar) and
   `font.py` (→ `build/font.inc`: `FONT`, 6 bytes a glyph; `font.py --raw`
   prints them for the test) and
@@ -645,9 +656,11 @@ there, and remove an entry when it's fixed.
   in the SAT, no bullet from a dying ship, holes, C refused for
   ship-gap-gap-ship, the explosions (`exp_frame`, every frame: channel C's
   volume, tone, noise period and mixer bits against the test's model of the
-  priorities, `exp_new` at each start's label; channel B silent; the last
+  priorities, `exp_new` at each start's label; the last
   blast plays out in 1.4 s; then `plan_prio`: starts staged by `tboom`,
-  each priority against the others, a faded one taken over), a kill with no such ship, trims, ship-gap-ship calling
+  each priority against the others, a faded one taken over), the siren
+  (`siren_frame`, every frame of every game: channel B within 40 cents of
+  the spec's glide, the pair by the wave or boss; `siren_end`), a kill with no such ship, trims, ship-gap-ship calling
   up from either side, an emptied front's call-up of the last reserve
   starting by itself that frame (no move, no shot meanwhile), landing
   where its last ship died (the test writes `reserves` in RAM for these

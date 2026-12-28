@@ -15,6 +15,7 @@ proc fail {s} { incr ::fails ; say "FAIL: $s" }
 proc ok {s} { say "ok: $s" }
 proc check {cond s} { if {[uplevel 1 [list expr $cond]]} { ok $s } else { fail $s } }
 proc finish {} {
+	siren_end
 	say [format "emulated time %.1f s" [machine_info time]]
 	say [expr {$::fails ? "$::fails FAILED" : "ALL PASSED"}]
 	close $::log
@@ -119,6 +120,51 @@ proc exp_new {kind} {
 	if {$how ne "ignored"} { set ::xkind $kind ; set ::xidx 0 }
 }
 foreach k {break free ship boss} l {brk_start free_start ship_start boss_start} { cart_bp $sym($l) {} [list exp_new $k] }
+# The siren (channel B), from the spec: 5 pitch pairs (low 200..600 Hz in
+# equal steps to the ear, high an octave up), waves 1..5 of a level from
+# the lowest to the highest, 6..10 again; a boss's the highest; each from
+# its start; a wee-ooo (low, high, low: a cosine) in 1.2 s,
+# in a boss fight in 0.8 s; volume 9, tone only. siren_frame, every frame of
+# every game: R2/R3 within 40 cents of that; silent in game over.
+set zk -1 ; set zran 0 ; set zsecs 1.2 ; set znew 0
+set zbad 0 ; set zfirst "" ; set zframes 0 ; set zover 0 ; set zmiss 0 ; set zmax 0.0
+set zseq {} ; array set zpairs {} ; array set zstarts {wave 0 boss 0}
+proc siren_new {kind secs} { set ::znew 1 ; set ::zsecs $secs ; set ::zk -1 ; set ::zkind $kind }
+cart_bp $sym(siren_wave) {} { siren_new wave 1.2 }
+cart_bp $sym(siren_boss) {} { siren_new boss 0.8 }
+cart_bp $sym(siren) {} { incr ::zran }
+proc zwrong {s} { if {!$::zbad} { set ::zfirst "frame $::n: $s" } ; incr ::zbad }
+proc siren_frame {} {
+	if {!$::zran} { incr ::zmiss ; return }
+	if {$::zran != 1} { zwrong "siren ran $::zran times" }
+	set ::zran 0
+	set mix [expr {[psg 7] & 0x12}]
+	if {[m over_on]} {
+		incr ::zover
+		if {[psg 9] || $mix != 0x12} { zwrong "game over: R9 [psg 9], mixer $mix" }
+		return
+	}
+	incr ::zk ; incr ::zframes
+	set p [m siren_pair]
+	if {$::znew} {
+		set ::znew 0
+		incr ::zstarts($::zkind) ; incr ::zpairs($p)
+		set w [expr {$::zkind eq "boss" ? 4 : [m form_enemy] % 5}]
+		if {$p != $w} { zwrong "a new siren's pair $p, want $w ($::zkind, after or in wave [expr {[m form_enemy] + 1}])" }
+		lappend ::zseq [expr {$::zkind eq "boss" ? "B" : ""}]$p
+	}
+	# (its speed: within 0.1% of the spec's; its phase then by its own steps)
+	set st [w16 siren_step] ; set want [expr {65536.0/($::zsecs*$::F)}]
+	if {abs($st/$want - 1) > 0.001} { zwrong "phase steps $st a frame, want $want" }
+	set oct [expr {$p/4.0*log(3)/log(2) + 0.5 - 0.5*cos(2*3.14159265*$::zk*$st/65536)}]
+	set per [expr {[psg 2] + 256*([psg 3] & 15)}]
+	set cents [expr {$per ? abs(1200*(log(1789773.0/16/$per/200)/log(2) - $oct)) : 9999}]
+	if {$cents > $::zmax} { set ::zmax $cents }
+	if {$cents > 40 || [psg 9] != 9 || $mix != 0x10} { zwrong "pair $p, its frame $::zk: period $per ([format %.0f $cents] cents off), R9 [psg 9], mixer $mix" }
+}
+proc siren_end {} {
+	check {$::zbad == 0 && $::zframes > 5000 && $::zover > 0 && $::zmiss <= 10 && [array size ::zpairs] == 5 && [string first "0 1 2 3 4 B4 0 1 2 3 4 B4 0 1 2 3 4 B4 0 1 2 3 4 B4 0" $::zseq] >= 0 && $::zstarts(boss) >= 5} "the siren on channel B: volume 9, the waves of a level from the lowest of the 5 pitch pairs to the highest, twice, the bosses the highest (starts, B a boss: $::zseq), 1.2 s a wee-ooo, 0.8 s with a boss, every frame of the games ($::zframes, at most [format %.0f $::zmax] cents off; $::zmiss without it: a game's first), silent in game over ($::zover frames; [expr {$::zbad ? "$::zbad wrong, first: $::zfirst" : "none wrong"}])"
+}
 # Explosions started by the test: tboom label.., that frame's (called as tkill's)
 set tbooms {}
 proc tboom {args} { set ::tbooms $args }
@@ -294,6 +340,7 @@ proc frame {} {
 	if {!$::attr} {
 		try score_frame     ;# (before the steps and stagings: they may write the enemies)
 		try bonus_frame     ;# (before them: they may write the reserve)
+		try siren_frame
 	}
 	set due {} ; set rest {}
 	foreach s $::steps { if {[lindex $s 0] == $::n} { lappend due $s } else { lappend rest $s } }
@@ -709,19 +756,19 @@ proc final_checks {} {
 	check {$::coming_seen > 0} "the incoming ship's sprite showed on $::coming_seen frames"
 	check_stars_end
 	check_form_end
-	check {$::xbad == 0 && $::xframes > 0} "explosions on channel C = their tables by priority every frame, channel B silent ($::xframes frames playing; starts: $::xhow(idle) on silence, $::xhow(over) over one of the same or a lower priority, $::xhow(faded) over a faded one, $::xhow(ignored) ignored; [xwrong])"
+	check {$::xbad == 0 && $::xframes > 0} "explosions on channel C = their tables by priority every frame ($::xframes frames playing; starts: $::xhow(idle) on silence, $::xhow(over) over one of the same or a lower priority, $::xhow(faded) over a faded one, $::xhow(ignored) ignored; [xwrong])"
 	say "frames dropped (the main loop late for a frame): $::dropped in all"
 }
 
 # The explosion, after a frame's work: R10 its volume, R6 its noise period
 # (even with the shot's noise on: the explosion wins), channel C's noise
 # on, its tone too with R4/R5 (a ship's, a boss's: noise alone); at its end marker,
-# or idle: R10 0, channel C's tone and noise off. Channel B: always off.
+# or idle: R10 0, channel C's tone and noise off.
 proc exp_frame {} {
 	set ::dnew 0        ;# (that frame's only)
 	set mix [psg 7]
-	set got [list [psg 10] [expr {$mix & 0x24}] [psg 9] [expr {$mix & 0x12}]]
-	set want {0 36 0 18}
+	set got [list [psg 10] [expr {$mix & 0x24}]]
+	set want {0 36}
 	if {$::xkind ne ""} {
 		set v [debug read memory [xrow 0]]
 		if {$v == 0} {
@@ -739,7 +786,7 @@ proc exp_frame {} {
 		}
 	}
 	if {$got ne $want} {
-		if {!$::xbad} { set ::xfirst "frame $::n ($::xkind $::xidx): R10 mix-C R9 mix-B R6 R4 R5 $got, want $want" }
+		if {!$::xbad} { set ::xfirst "frame $::n ($::xkind $::xidx): R10 mix-C R6 R4 R5 $got, want $want" }
 		incr ::xbad
 	}
 }
@@ -2189,6 +2236,12 @@ proc aim_frame {} {
 		if {$::ephase == 6} { stage_bounces ; set ::ephase 7 ; at [expr {$::n + $::F}] { set ::ephase 0 ; enemy_end } }
 		if {$::ephase == 4 && $::n >= $::e4end && ![m call_on] && ![llength [volley_live]]} {
 			set ::ephase 5
+			# the score 99999890 (written, shown before the staging): the three
+			# crashes' 3 x 50 reach the cap
+			score_write 99999890
+			set ::stage_at [expr {$::n + 3}]
+		} elseif {$::ephase == 5 && $::n >= $::stage_at && ![m call_on] && ![llength [volley_live]]} {
+			set ::ephase 5.5    ;# (here, after the frame's checks: it writes the enemies)
 			stage_collisions
 		}
 		return
@@ -2246,9 +2299,6 @@ proc stage_collisions {} {
 	}
 	set place [list 0 $a 1 $d 2 [lindex $b 0] 3 [lindex $b end]]
 	say "staged collisions (after the move): $place"
-	# the score 99999890 (written): the three crashes' 3 x 50 reach the cap
-	foreach k {0 1 2 3} v {0x90 0x98 0x99 0x99} { debug write memory [expr {$::sym(score) + $k}] $v }
-	set ::score_model 99999890
 	foreach {i at} $place {
 		lassign $at x y
 		set x [expr {($x - ($vx >> 8)) % $::FWRAP}] ; set y [expr {$y - ($vy >> 8)}]

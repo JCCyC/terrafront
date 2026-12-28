@@ -47,8 +47,19 @@ on channel A (it wins over the shot there): a quick rising arpeggio of
 BONUS_NOTES (Hz), square tone only, each note BONUS_V0 on its first frame
 and BONUS_V1 after (a short "ping" each). Per frame: volume (1..15), tone
 period (2 bytes); a 0 volume ends the table. BONUS_FRAMES_60/50.
+
+The siren, the background "wee-ooo" of a game (channel B, square tone):
+SIREN_PAIRS pitch pairs, each gliding from its low pitch up an octave and
+back (even to the ear, eased at the ends: a cosine), the low ones from
+SIREN_LOW to SIREN_LOW_TOP Hz in equal steps to the ear. Both rates share
+the tables: SIREN_PERIODS, tone periods SIREN_GRID to the octave from
+SIREN_LOW up; SIREN_GLIDE, 64 entries, half a cycle's way up as entries of
+SIREN_PERIODS; pair k starts SIREN_PAIR_STEP*k entries up. A cycle is
+65536 phase steps: SIREN_WAVE_60/50 and SIREN_BOSS_60/50 a frame (a cycle
+in SIREN_SECS, in a boss fight SIREN_BOSS_SPEED times as fast).
 Writes sjasmplus source to stdout.
 """
+import math
 import sys
 
 PSG_CLOCK = 1789773         # Hz: half the 3.579545 MHz master clock
@@ -87,6 +98,12 @@ EXP_NO_TONE = 0x80          # in the noise period's byte: noise alone
 BONUS_SECS = 0.25
 BONUS_NOTES = (1046.5, 1318.5, 1568.0, 2093.0)  # C6 E6 G6 C7
 BONUS_V0, BONUS_V1 = 14, 11
+
+SIREN_PAIRS = 5
+SIREN_LOW, SIREN_LOW_TOP = 200.0, 600.0     # Hz: the first and last pairs' low pitch
+SIREN_SECS = 1.2            # a wee-ooo
+SIREN_BOSS_SPEED = 1.5
+SIREN_GRID = 48             # pitches an octave (25 cents apart)
 
 
 def shot(fps):
@@ -188,6 +205,21 @@ def main():
         for vol, period, f in rows:
             print(f'        db {vol},{period & 255},{period >> 8}   ; {f:4.0f} Hz')
         print('        db 0')
+    step = SIREN_GRID * math.log2(SIREN_LOW_TOP / SIREN_LOW) / (SIREN_PAIRS - 1)
+    assert abs(step - round(step)) < 0.1    # (the pairs on the grid)
+    step = round(step)
+    print(f'SIREN_PAIRS     equ {SIREN_PAIRS}')
+    print(f'SIREN_PAIR_STEP equ {step}')
+    for fps in (60, 50):
+        print(f'SIREN_WAVE_{fps}   equ {round(65536 / (SIREN_SECS * fps))}')
+        print(f'SIREN_BOSS_{fps}   equ {round(65536 * SIREN_BOSS_SPEED / (SIREN_SECS * fps))}')
+    print('SIREN_GLIDE:')
+    for i in range(64):
+        print(f'        db {round(SIREN_GRID * (0.5 - 0.5 * math.cos(math.pi * (i + 0.5) / 64)))}')
+    print('SIREN_PERIODS:')
+    for i in range(step * (SIREN_PAIRS - 1) + SIREN_GRID + 1):
+        f = SIREN_LOW * 2 ** (i / SIREN_GRID)
+        print(f'        dw {round(PSG_CLOCK / 16 / f)}   ; {f:6.1f} Hz')
 
 
 if __name__ == '__main__':

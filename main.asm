@@ -23,6 +23,9 @@
 ; starting to die plays a loud, harsh blast (1.4 s) on PSG channel C, where
 ; all the explosions play, by priority (exp_start). An explosion wins over
 ; the shot's sound where they clash (the PSG's one noise period).
+; From a game's start to its game over a quiet siren, "wee-ooo", plays on
+; PSG channel B, its pitch climbing wave by wave through SIREN_PAIRS pitch
+; pairs, then from the lowest again; a boss's the highest, and faster.
 ; An empty front stays where its last ship died, can't move or shoot, and a
 ; call-up lands there: one starts by itself the frame the front empties. With
 ; no reserve left, GAME OVER shows in the screen's middle (OVER_ROW), centred
@@ -179,8 +182,8 @@ RAM_BASE        equ 0E000h
 ; Stored at 4010h (BIN: 8010h), right after the cartridge header: major,
 ; minor (bytes), patch (word, little-endian)
 VERSION_MAJOR   equ 1
-VERSION_MINOR   equ 0
-VERSION_PATCH   equ 9
+VERSION_MINOR   equ 1
+VERSION_PATCH   equ 0
 
 ; ---- Tunables --------------------------------------------------------------
 
@@ -330,6 +333,8 @@ EXP_FREE        equ 1           ; a free enemy's death
 EXP_SHIP        equ 2           ; a ship's death
 EXP_BOSS        equ 3           ; a boss's death
 EXP_FADED       equ 6
+
+SIREN_VOL       equ 9           ; the background siren's volume (its pitches and speed: sfx.py)
 
 ; Points: a pair broken up, a free enemy's death (shot, or crashing into a
 ; ship), with a one-ship front; with more ships, the front's share of them
@@ -601,6 +606,7 @@ PSG_VOL_B       equ 9
 PSG_VOL_C       equ 10
 PSG_IO_A        equ 14          ; the joystick port's lines (read)
 PSG_IO_B        equ 15          ; selects the joystick port (write)
+MIX_TONE_B      equ 02h         ; ... channel B's tone
 MIX_TONE_C      equ 04h         ; ... channel C's tone
 MIX_NOISE_C     equ 20h         ; ... and noise
 MIX_TONE_A      equ 01h         ; mixer bit: channel A's tone (0 = on)
@@ -748,6 +754,8 @@ death_sound:    ds 2            ; DEATH_60 or DEATH_50
 brk_sound:      ds 2            ; BREAK_60 or BREAK_50
 blast_sound:    ds 2            ; BLAST_60 or BLAST_50
 roar_sound:     ds 2            ; ROAR_60 or ROAR_50
+siren_wave_st:  ds 2            ; the siren's phase steps a frame in a wave ...
+siren_boss_st:  ds 2            ; ... and in a boss fight
 vel_table:      ds 2            ; FREE_VEL_60 or FREE_VEL_50
 boom_frames:    ds BOOM_STAGES  ; frames each boom image shows
 blink_on:       ds 1            ; the splash's text: frames shown ...
@@ -939,6 +947,10 @@ shot_mix:       ds 1            ; mixer bits the shot sound switches on now
 exp_ptr:        ds 2            ; the explosion's next frame in its table, 0 = silent
 exp_mix:        ds 1            ; ... the mixer bits it switches on now
 exp_pri:        ds 1            ; ... its priority, EXP_*
+siren_ph:       ds 2            ; the siren's phase (65536: a wee-ooo) ...
+siren_step:     ds 2            ; ... its steps a frame
+siren_pair:     ds 1            ; ... its pitch pair, 0 (the lowest)..SIREN_PAIRS-1
+siren_mix:      ds 1            ; mixer bits the siren switches on now
 bonus_ptr:      ds 2            ; the happy beep's next frame in its table, 0 = silent
 psg_io:         ds 1            ; mixer bits 6..7 as the BIOS set them
 sat_w:          ds 2            ; GRPATR with the VDP's write bit
@@ -1266,6 +1278,7 @@ new_game:
         call rand               ; a coin: the first boss after wave 5 Boss1 or Boss3
         and 1
         ld (b3_next),a
+        call siren_wave
         ld a,(attract)
         or a
         call nz,attract_init
@@ -1310,6 +1323,7 @@ main_loop:
         jr nz,.quiet            ; attract mode: no sound
         call sfx
         call exp_sfx            ; after sfx: its noise period wins over the shot's
+        call siren
 .quiet: call build_sat
         jr main_loop
 
@@ -4823,6 +4837,7 @@ next_wave:
         ldir
         call load_formation     ; (their colour too)
         call level_text
+        call siren_wave
         call form_start
         jp form_place
         assert EN_FORM == 0
@@ -4986,6 +5001,7 @@ boss_after:
 ; first volley B3_WAIT_MS on. Every boss's bullets: the level's entry of
 ; BOSS_EB_SPEED_LIST (the last from then on), boss_pct, and Boss3's b3_speed
 boss_begin:
+        call siren_boss
         ld a,(level)
         dec a
         cp BOSS_PCTS_N
@@ -5735,8 +5751,9 @@ b2_colours:
         ld hl,(GRPCOL)
         ld de,BOSS2_COL
 ; Its two rows of cells in the VRAM table at HL (GRPCGP or GRPCOL) from DE,
-; BOSS_W bytes each, a byte under 10h ORed with C (outside vertical blank:
-; over 40 T between writes). Keeps IX.
+; BOSS_W bytes each, ORed with C (0, or the body's colour: it leaves the
+; white bytes, F1h, as they are; outside vertical blank: 46 T between
+; writes). Keeps IX.
 b2_put:
         push bc
         ld bc,B2_VRAM
@@ -5748,10 +5765,8 @@ b2_put:
         call vdp_write
         ld b,BOSS_W
 .byte:  ld a,(de)
-        cp 10h
-        jr nc,.out
         or c
-.out:   out (VDP_DATA),a
+        out (VDP_DATA),a
         inc de
         djnz .byte
         pop hl
@@ -7185,10 +7200,14 @@ init_sound:
         ld a,PSG_VOL_C
         jp psg_write
 
-; The mixer: all off but what the shot and the explosion switch on
-; (shot_mix, exp_mix; channels A and C, so no bit in both; B is free),
-; the I/O ports' direction bits kept. Keeps BC, HL.
+; The mixer: all off but what the shot, the siren and the explosion switch
+; on (shot_mix, siren_mix, exp_mix; channels A, B and C, so no bit in two),
+; the I/O ports' direction bits kept. Once a frame, from siren, the last
+; of the sounds. Keeps BC, HL.
 mixer:  ld a,(shot_mix)
+        ld e,a
+        ld a,(siren_mix)
+        or e
         ld e,a
         ld a,(exp_mix)
         or e
@@ -7228,7 +7247,7 @@ sfx:
         ld hl,(sfx_ptr)         ; the shot's frame passes, unheard
         ld a,h
         or l
-        jr z,mixer
+        ret z
         ld a,(hl)
         or a
         jr z,.sgone
@@ -7237,7 +7256,7 @@ sfx:
         jr .skeep
 .sgone: ld hl,0
 .skeep: ld (sfx_ptr),hl
-        jr mixer
+        ret
 .bend:  ld hl,0                 ; the beep's end: the shot's frame, if one still runs, else silence
         ld (bonus_ptr),hl
         ld hl,(sfx_ptr)
@@ -7280,15 +7299,14 @@ shot_sfx:
         inc hl
         ld (sfx_ptr),hl
         ld (shot_mix),a
-        jp mixer
+        ret
 .end:   ld hl,0
         ld (sfx_ptr),hl
         ld a,l
         ld (shot_mix),a
         ld e,a
         ld a,PSG_VOL_A
-        call psg_write
-        jp mixer
+        jp psg_write
         assert ((SHOT_NOISE_BIT|MIX_TONE_A) & (MIX_TONE_C|MIX_NOISE_C)) == 0
 
 ; Start the happy beep (test.tcl: it starts here)
@@ -7381,13 +7399,86 @@ exp_sfx:
         ld (exp_mix),a
         ld e,d
         ld a,PSG_VOL_C
-        call psg_write
-        jp mixer
+        jp psg_write
 .end:   ld hl,0
         ld d,l
         ld b,l
         jr .put
         assert EXP_NO_TONE == 80h
+
+; A new siren, from its low pitch (test.tcl: at these labels): a wave's, its
+; pitch pair by the wave (form_enemy): SIREN_PAIRS waves from the lowest to
+; the highest, then again; a boss's, the highest, faster
+siren_wave:
+        ld a,(form_enemy)
+        cp SIREN_PAIRS
+        jr c,.pair
+        sub SIREN_PAIRS
+.pair:  ld hl,(siren_wave_st)
+        jr siren_new
+siren_boss:
+        ld a,SIREN_PAIRS-1
+        ld hl,(siren_boss_st)
+siren_new:
+        ld (siren_pair),a
+        ld (siren_step),hl
+        ld hl,0
+        ld (siren_ph),hl
+        ret
+        assert ENEMIES == 2*SIREN_PAIRS
+
+; One frame of the siren on channel B (its volume and mixer bit every
+; frame: a pause silences them); silent once the game is over. Then the
+; mixer, for all the sounds
+siren:
+        ld a,(over_on)
+        or a
+        jr nz,.off
+        ld hl,(siren_ph)
+        ld a,h
+        ld de,(siren_step)
+        add hl,de
+        ld (siren_ph),hl
+        cp 80h                  ; the cycle's second half: back down
+        jr c,.up
+        cpl
+.up:    srl a
+        ld e,a
+        ld d,0
+        ld hl,SIREN_GLIDE
+        add hl,de
+        ld e,(hl)
+        ld a,(siren_pair)       ; its pair: SIREN_PAIR_STEP (19) entries each
+        ld b,a
+        add a,a
+        ld c,a
+        add a,a
+        add a,a
+        add a,a
+        add a,c
+        add a,b
+        add a,e
+        add a,a                 ; (words)
+        ld e,a
+        ld hl,SIREN_PERIODS
+        add hl,de
+        ld e,(hl)
+        ld a,PSG_TONE_B
+        call psg_write
+        inc hl
+        ld e,(hl)
+        ld a,PSG_TONE_B+1
+        call psg_write
+        ld e,SIREN_VOL
+        ld a,MIX_TONE_B
+.put:   ld (siren_mix),a
+        ld a,PSG_VOL_B
+        call psg_write
+        jp mixer
+.off:   xor a
+        ld e,a
+        jr .put
+        assert SIREN_PAIR_STEP == 19 && SIREN_PAIR_STEP*(SIREN_PAIRS-1)+48 < 128
 
 ; ---- High scores -----------------------------------------------------------
 
@@ -8134,7 +8225,7 @@ hsc_xor:
 RATES_60:       db 60, SHIP_SPEED/60, SHIP_SPEED%60, BULLET_SPEED/60, BULLET_SPEED%60
                 db CALL_SPEED/60, CALL_SPEED%60, STAR_SPEED/60, STAR_SPEED%60
                 db FORM_TICK_RATE/60, FORM_TICK_RATE%60
-                dw SHOT_60, DEATH_60, BREAK_60, BLAST_60, ROAR_60, FREE_VEL_60
+                dw SHOT_60, DEATH_60, BREAK_60, BLAST_60, ROAR_60, SIREN_WAVE_60, SIREN_BOSS_60, FREE_VEL_60
                 db BOOM1_60, BOOM2_60, BOOM3_60
                 db BLINK_ON_MS*60/1000, BLINK_OFF_MS*60/1000
                 db WAVE_DELAY_MS*60/1000
@@ -8153,7 +8244,7 @@ RATES_60:       db 60, SHIP_SPEED/60, SHIP_SPEED%60, BULLET_SPEED/60, BULLET_SPE
 RATES_50:       db 50, SHIP_SPEED/50, SHIP_SPEED%50, BULLET_SPEED/50, BULLET_SPEED%50
                 db CALL_SPEED/50, CALL_SPEED%50, STAR_SPEED/50, STAR_SPEED%50
                 db FORM_TICK_RATE/50, FORM_TICK_RATE%50
-                dw SHOT_50, DEATH_50, BREAK_50, BLAST_50, ROAR_50, FREE_VEL_50
+                dw SHOT_50, DEATH_50, BREAK_50, BLAST_50, ROAR_50, SIREN_WAVE_50, SIREN_BOSS_50, FREE_VEL_50
                 db BOOM1_50, BOOM2_50, BOOM3_50
                 db BLINK_ON_MS*50/1000, BLINK_OFF_MS*50/1000
                 db WAVE_DELAY_MS*50/1000

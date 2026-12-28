@@ -1,13 +1,12 @@
 TERRA FRONT - CHANGES
 
-Version 1.0.9
+Version 1.1.0
 
-- A deep, long explosion when a boss dies.
-
-Version 1.0.8
-
+- A siren wails in the background. Its pitch climbs from wave to wave,
+  five waves at a time, and it speeds up when you fight a boss.
 - A louder, harsher explosion when you lose a ship.
-- Sound: bigger explosions are no longer cut off by smaller ones.
+- A deep, long explosion when a boss dies.
+- Bigger explosions are no longer cut off by smaller ones.
 
 Version 1.0.7
 
